@@ -36,8 +36,8 @@ jobs:
         run: |
           set -o pipefail
           if ! gradle :wear:assembleDebug --no-daemon 2>&1 | tee wear-build.log; then
-            ERR=$(grep -E "(e: |FAILURE:|What went wrong:|> |Caused by:)" wear-build.log | head -n 15 | tr '\n' ' ')
-            echo "::error title=Wear Build Error::${ERR:0:900}"
+            ERR=$(grep -E "^e: |FAILURE:|What went wrong:|Execution failed|Unresolved|Type mismatch|No value passed|Overload resolution|A failure occurred|^[[:space:]]*\* " wear-build.log | head -n 12 | tr '\n' ' ')
+            echo "::error title=Wear Build Error::${ERR:0:950}"
             exit 1
           fi
           cp wear/build/outputs/apk/debug/wear-debug.apk DailyMix-Watch-v1.0.0.apk
