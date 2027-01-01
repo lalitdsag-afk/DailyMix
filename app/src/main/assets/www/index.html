@@ -2059,6 +2059,7 @@
                     <span>No equipment</span>
                     ${state.quietMode ? '<span>·</span><span>Low-impact / quiet</span>' : ''}
                     ${doneToday ? '<span>·</span><span class="font-medium" style="color:var(--success)">Completed today</span>' : ''}
+                    <span id="watch-link-badge" class="hidden font-medium" style="color:var(--primary)">· Watch Linked</span>
                   </div>
                   <h2 class="text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--foreground)]">${escapeHtml(dayHeadline)}</h2>
                   <p class="text-sm text-[var(--muted-foreground)]">
@@ -2553,7 +2554,7 @@
                     <div class="px-5 py-3.5 flex items-center justify-between gap-3">
                       <div class="min-w-0">
                         <div class="text-sm font-medium text-[var(--foreground)]">${escapeHtml(item.focus)} Mix</div>
-                        <div class="text-xs text-[var(--muted-foreground)]">${escapeHtml(item.date)} · ${item.moves} moves · ${item.intensity}${item.feeling ? ` · Felt ${escapeHtml(item.feeling)}` : ''}</div>
+                        <div class="text-xs text-[var(--muted-foreground)]">${escapeHtml(item.date)} · ${item.moves} moves · ${item.intensity}${item.avgBpm ? ` · Avg ${item.avgBpm} bpm` : ''}${item.fromWatch ? ' · Watch' : ''}${item.feeling ? ` · Felt ${escapeHtml(item.feeling)}` : ''}</div>
                       </div>
                       <div class="text-right shrink-0">
                         <div class="text-sm font-semibold tabular-nums text-[var(--foreground)]">${item.durationMin} min</div>
@@ -2707,7 +2708,7 @@
         speakCoachLine(`${prefix}${ex.name}.${cue}${end}`, true);
       }
 
-      function startWorkoutPlayer() {
+      function startWorkoutPlayer(fromRemote = false) {
         ensureAudio();
         const plan = getTodayWorkout();
         if (!plan.segments.length) return;
@@ -2731,7 +2732,10 @@
         playCueSound('start');
         renderPlayer(true);
         announceSegment(plan.segments[0]);
+        liveWatchSnap = { bpm: 0, avgBpm: 0, maxBpm: 0, calories: 0, source: 'Watch' };
         pushWatchNotification();
+        if (!fromRemote) sendStartToWatch(plan);
+        updateLiveWatchUI();
         player.intervalId = setInterval(tickPlayer, 1000);
       }
 
@@ -2742,9 +2746,10 @@
         }
       }
 
-      function closeWorkoutPlayer() {
+      function closeWorkoutPlayer(fromRemote = false) {
         stopPlayerInterval();
         clearWatchNotification();
+        if (!fromRemote && player.active && !player.finished) sendControlToWatch('stop', player.segIndex);
         if (window.DailyMixCoach) {
           window.DailyMixCoach.stopMaleCoach('player-coach-svg');
           window.DailyMixCoach.stopSpeech();
@@ -2757,7 +2762,7 @@
         render();
       }
 
-      function setPlayerPaused(nextPaused) {
+      function setPlayerPaused(nextPaused, fromRemote = false) {
         player.paused = nextPaused;
         if (window.DailyMixCoach) {
           window.DailyMixCoach.setMaleCoachPaused('player-coach-svg', nextPaused);
@@ -2765,6 +2770,28 @@
         speakCoachLine(nextPaused ? 'Paused.' : 'Resuming.', true);
         updatePlayerPauseBtn();
         pushWatchNotification();
+        if (!fromRemote) sendControlToWatch(nextPaused ? 'pause' : 'resume', player.segIndex);
+      }
+
+      function advancePlayerSegment(delta, fromRemote = false) {
+        if (!player.active || player.finished || !player.plan) return;
+        const totalSegs = player.plan.segments.length;
+        const target = player.segIndex + delta;
+        if (target < 0) return;
+        if (target >= totalSegs) {
+          finishWorkout();
+          return;
+        }
+        player.segIndex = target;
+        player.remaining = player.plan.segments[target].duration;
+        player.lastTickSounded = -1;
+        player.halfwaySpoken = false;
+        const ns = player.plan.segments[target];
+        playCueSound(ns.phase === 'rest' ? 'rest' : 'start');
+        renderPlayer(true);
+        announceSegment(ns);
+        pushWatchNotification();
+        if (!fromRemote) sendControlToWatch(delta > 0 ? 'next' : 'prev', target);
       }
 
       function tickPlayer() {
@@ -2826,7 +2853,10 @@
           durationMin: totalMin,
           moves: p.mainUnique.length,
           intensity: INTENSITY_CONFIG[state.intensity].label,
-          kcal: p.estKcal,
+          kcal: (liveWatchSnap.calories > 1 ? Math.round(liveWatchSnap.calories) : p.estKcal),
+          avgBpm: liveWatchSnap.avgBpm || 0,
+          maxBpm: liveWatchSnap.maxBpm || 0,
+          fromWatch: liveWatchSnap.calories > 1 || liveWatchSnap.avgBpm > 0,
           exerciseIds: p.mainUnique.map(e => e.id),
           feeling: ''
         });
@@ -2984,6 +3014,15 @@
               </div>
             </div>
 
+            <!-- Live Galaxy Watch 9 Sensor Strip (auto-lights up during synced workouts) -->
+            <div id="player-watch-live" class="hidden flex items-center justify-center gap-3 px-4 py-2 rounded-xl bg-[var(--card)] border border-[var(--border)] text-xs font-semibold tabular-nums">
+              <span id="player-watch-hr" style="color:var(--chart-4)">♥ -- bpm</span>
+              <span class="text-[var(--muted-foreground)]">·</span>
+              <span id="player-watch-cal" style="color:var(--warning)">0 kcal</span>
+              <span class="text-[var(--muted-foreground)]">·</span>
+              <span id="player-watch-src" class="text-[var(--muted-foreground)]">Watch</span>
+            </div>
+
             <!-- Replay Voice Cue Chip -->
             <div class="flex items-center justify-center">
               <button id="player-repeat-cue" class="btn-tap text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)]">
@@ -3007,6 +3046,7 @@
         `;
 
         updatePlayerPauseBtn();
+        updateLiveWatchUI();
 
         // Mount continuous looping articulated male figure animation for entire exercise duration!
         if (window.DailyMixCoach) {
@@ -3016,7 +3056,7 @@
           });
         }
 
-        document.getElementById('player-exit').onclick = closeWorkoutPlayer;
+        document.getElementById('player-exit').onclick = () => closeWorkoutPlayer(false);
         document.getElementById('player-voice').onclick = () => {
           state.voiceOn = !state.voiceOn;
           saveState();
@@ -3047,7 +3087,8 @@
           updatePlayerTick();
           speakCoachLine('Added 15 seconds.', true);
         };
-        document.getElementById('player-prev').onclick = () => {
+        document.getElementById('player-prev').onclick = () => { advancePlayerSegment(-1, false); return; };
+        if (false) document.getElementById('player-prev').onclick = () => {
           if (player.segIndex > 0) {
             player.segIndex -= 1;
             player.remaining = player.plan.segments[player.segIndex].duration;
@@ -3057,7 +3098,8 @@
             announceSegment(player.plan.segments[player.segIndex]);
           }
         };
-        document.getElementById('player-next').onclick = () => {
+        document.getElementById('player-next').onclick = () => { advancePlayerSegment(1, false); return; };
+        if (false) document.getElementById('player-next').onclick = () => {
           if (player.segIndex < totalSegs - 1) {
             player.segIndex += 1;
             player.remaining = player.plan.segments[player.segIndex].duration;
@@ -3167,7 +3209,7 @@
         });
 
         if (state.tab === 'today') {
-          document.getElementById('btn-start-workout').onclick = startWorkoutPlayer;
+          document.getElementById('btn-start-workout').onclick = () => startWorkoutPlayer(false);
           document.getElementById('btn-shuffle-mix').onclick = shuffleTodayMix;
           const watchBtn = document.getElementById('btn-send-watch');
           if (watchBtn) {
@@ -3499,8 +3541,141 @@
         } catch (e) {}
       };
 
-      // Callback invoked directly from Galaxy Watch 9 / Notification buttons!
-      window.__dailymixWatchAction = function (action) {
+/* DAILYMIX_V14_SYNC */
+      let liveWatchSnap = { bpm: 0, avgBpm: 0, maxBpm: 0, calories: 0, source: 'Watch' };
+      let watchLinked = false;
+      let watchLinkedName = '';
+      let loggedWatchSummaryIds = new Set();
+
+      function sendStartToWatch(plan) {
+        if (!window.AndroidBridge || !window.AndroidBridge.notifyWatchStart || !plan) return;
+        try {
+          const payload = {
+            focus: plan.resolvedFocus,
+            durationMin: Math.max(1, Math.round(plan.totalSec / 60)),
+            startEpochMs: Date.now(),
+            segments: plan.segments.map(s => ({
+              id: s.exercise.id,
+              phase: s.phase,
+              label: s.phase === 'rest' ? 'REST' : (s.phase === 'warmup' ? 'WARM-UP' : s.phase === 'cooldown' ? 'COOL-DOWN' : `R${s.round || 1} · WORK`),
+              name: s.exercise.name,
+              category: s.exercise.category,
+              cue: (s.exercise.cues && s.exercise.cues[0]) ? s.exercise.cues[0].slice(0, 32) : 'Steady form',
+              durationSec: s.duration,
+              kcalPerMin: s.exercise.kcalPerMin || 6.5,
+              switchHalfway: ['co-side-plank-l', 'lo-sl-bridge', 'cd-figure4', 'wu-hip-circles'].includes(s.exercise.id),
+              nextName: s.nextExercise ? s.nextExercise.name : ''
+            }))
+          };
+          window.AndroidBridge.notifyWatchStart(JSON.stringify(payload));
+        } catch (e) {}
+      }
+
+      function sendControlToWatch(action, segIdx) {
+        if (!window.AndroidBridge || !window.AndroidBridge.notifyWatchControl) return;
+        try {
+          window.AndroidBridge.notifyWatchControl(action, Number.isFinite(segIdx) ? segIdx : player.segIndex);
+        } catch (e) {}
+      }
+
+      function updateLiveWatchUI() {
+        const bar = document.getElementById('player-watch-live');
+        if (!bar) return;
+        if (liveWatchSnap.bpm > 0 || liveWatchSnap.calories > 0.2 || watchLinked) {
+          bar.classList.remove('hidden');
+          const hrEl = document.getElementById('player-watch-hr');
+          const calEl = document.getElementById('player-watch-cal');
+          const srcEl = document.getElementById('player-watch-src');
+          if (hrEl) hrEl.textContent = liveWatchSnap.bpm > 0 ? `♥ ${liveWatchSnap.bpm} bpm` : '♥ -- bpm';
+          if (calEl) calEl.textContent = `${Math.round(liveWatchSnap.calories)} kcal`;
+          if (srcEl) srcEl.textContent = liveWatchSnap.source || 'Watch';
+        }
+      }
+
+      window.__dailymixWatchStatus = function (payload) {
+        try {
+          const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+          watchLinked = !!data.connected;
+          watchLinkedName = data.name || 'Watch';
+          const badge = document.getElementById('watch-link-badge');
+          if (badge) {
+            if (watchLinked) {
+              badge.textContent = `· ${watchLinkedName} Linked`;
+              badge.classList.remove('hidden');
+            } else {
+              badge.classList.add('hidden');
+            }
+          }
+          if (player.active) updateLiveWatchUI();
+        } catch (e) {}
+      };
+
+      window.__dailymixWatchLiveMetrics = function (payload) {
+        try {
+          const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+          liveWatchSnap = {
+            bpm: Number(data.bpm || 0),
+            avgBpm: Number(data.avgBpm || 0),
+            maxBpm: Number(data.maxBpm || 0),
+            calories: Number(data.calories || 0),
+            source: data.source || 'Watch'
+          };
+          updateLiveWatchUI();
+        } catch (e) {}
+      };
+
+      window.__dailymixWatchSummary = function (payload) {
+        try {
+          const s = typeof payload === 'string' ? JSON.parse(payload) : payload;
+          if (!s || !s.id || loggedWatchSummaryIds.has(s.id)) return;
+          loggedWatchSummaryIds.add(s.id);
+          const dStr = s.endEpochMs ? dateKey(new Date(s.endEpochMs)) : todayKeyStr;
+          const kcal = Math.round(Number(s.calories || 0));
+          // Avoid duplicating if phone just finished the same session within 2 minutes
+          const last = state.history[state.history.length - 1];
+          if (last && last.date === dStr && Math.abs((last.durationMin || 0) - (s.durationMin || 0)) <= 1 && !last.fromWatch) {
+            if (kcal > 0) last.kcal = kcal;
+            if (s.avgBpm > 0) last.avgBpm = Math.round(s.avgBpm);
+            if (s.maxBpm > 0) last.maxBpm = Math.round(s.maxBpm);
+            last.fromWatch = true;
+          } else {
+            state.history.push({
+              date: dStr,
+              focus: s.focus || 'Full Body',
+              durationMin: Math.max(1, Number(s.durationMin || 1)),
+              moves: 0,
+              intensity: 'Watch',
+              kcal: kcal,
+              avgBpm: s.avgBpm ? Math.round(s.avgBpm) : 0,
+              maxBpm: s.maxBpm ? Math.round(s.maxBpm) : 0,
+              fromWatch: true,
+              exerciseIds: [],
+              feeling: ''
+            });
+          }
+          saveState();
+          updateHeader();
+          if (state.tab === 'progress') render();
+          showToast(`Watch synced: ${kcal} kcal${s.avgBpm ? ` · Avg ${Math.round(s.avgBpm)} bpm` : ''}`);
+        } catch (e) {}
+      };
+
+      window.__dailymixRemoteStart = function (payload) {
+        try {
+          const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+          if (player.active && !player.finished) return;
+          if (data.durationMin) state.duration = Math.max(1, Math.min(120, Math.round(Number(data.durationMin))));
+          if (data.focus) state.focus = data.focus;
+          resetCustomPlan();
+          state.tab = 'today';
+          saveState();
+          render();
+          startWorkoutPlayer(true);
+        } catch (e) {}
+      };
+
+      // Callback invoked directly from Galaxy Watch 9 / Notification buttons (with echo guard!)
+      window.__dailymixWatchAction = function (action, fromRemote) {
         if (action === 'start') {
           if (!player.active) {
             state.tab = 'today';
@@ -3512,21 +3687,25 @@
           }
         } else if (action === 'pause') {
           if (player.active && !player.finished && !player.paused) {
-            setPlayerPaused(true);
+            setPlayerPaused(true, !!fromRemote);
             pushWatchNotification();
           }
         } else if (action === 'resume') {
           if (player.active && !player.finished && player.paused) {
-            setPlayerPaused(false);
+            setPlayerPaused(false, !!fromRemote);
             pushWatchNotification();
           }
         } else if (action === 'next') {
           if (player.active && !player.finished) {
-            document.getElementById('player-next')?.click();
+            advancePlayerSegment(1, !!fromRemote);
+          }
+        } else if (action === 'prev') {
+          if (player.active && !player.finished) {
+            advancePlayerSegment(-1, !!fromRemote);
           }
         } else if (action === 'stop') {
           if (player.active) {
-            closeWorkoutPlayer();
+            closeWorkoutPlayer(!!fromRemote);
           }
         }
       };

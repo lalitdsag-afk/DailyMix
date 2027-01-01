@@ -50,6 +50,8 @@ class WatchHealthEngine(
     private var hardwareCalories: Double? = null
     private var computedCalories = 0.0
     private var sensorActive = false
+    private val hrSamples = mutableListOf<Pair<Long, Long>>() // (epochMs, bpm)
+    private var lastSampleMs = 0L
 
     private val callback = object : ExerciseUpdateCallback {
         override fun onExerciseUpdateReceived(update: ExerciseUpdate) {
@@ -63,6 +65,11 @@ class WatchHealthEngine(
                     bpmSum += latest
                     bpmCount++
                     if (currentBpm > maxBpm) maxBpm = currentBpm
+                    val now = System.currentTimeMillis()
+                    if (now - lastSampleMs >= 5000L && hrSamples.size < 720) {
+                        hrSamples += now to currentBpm.toLong()
+                        lastSampleMs = now
+                    }
                     sensorActive = true
                 }
             }
@@ -86,6 +93,8 @@ class WatchHealthEngine(
         override fun onAvailabilityChanged(dataType: DataType<*, *>, availability: Availability) {}
     }
 
+    fun getHrSamplesCopy(): List<Pair<Long, Long>> = synchronized(hrSamples) { hrSamples.toList() }
+
     fun setProfile(weightKg: Double, ageYears: Int) {
         this.weightKg = weightKg.coerceIn(35.0, 200.0)
         this.ageYears = ageYears.coerceIn(14, 95)
@@ -99,6 +108,8 @@ class WatchHealthEngine(
         hardwareCalories = null
         computedCalories = 0.0
         sensorActive = false
+        synchronized(hrSamples) { hrSamples.clear() }
+        lastSampleMs = 0L
         emitSnapshot()
     }
 

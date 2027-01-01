@@ -1,4 +1,4 @@
-name: Build DailyMix Phone & Watch APKs
+name: Build DailyMix v1.4.0 Synced Phone & Watch APKs
 
 on:
   push:
@@ -32,47 +32,44 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Build Standalone Watch APK (Galaxy Watch 9 / Wear OS)
+      - name: Build Phone & Watch APKs with Matching Signing Key
         run: |
           set -o pipefail
-          if ! gradle :wear:assembleDebug --no-daemon 2>&1 | tee wear-build.log; then
-            ERR=$(grep -E "^e: |FAILURE:|What went wrong:|Execution failed|Unresolved|Type mismatch|No value passed|Overload resolution|A failure occurred|^[[:space:]]*\* " wear-build.log | head -n 12 | tr '\n' ' ')
-            echo "::error title=Wear Build Error::${ERR:0:950}"
+          if ! gradle :app:assembleDebug :wear:assembleDebug --no-daemon 2>&1 | tee build.log; then
+            ERR=$(grep -E "^e: |FAILURE:|What went wrong:|Execution failed|Unresolved|Type mismatch|No value passed|Overload resolution|A failure occurred|^[[:space:]]*\* " build.log | head -n 12 | tr '\n' ' ')
+            echo "::error title=Gradle Build Error::${ERR:0:950}"
             exit 1
           fi
-          cp wear/build/outputs/apk/debug/wear-debug.apk DailyMix-Watch-v1.0.0.apk
-          ls -lh DailyMix-Watch-v1.0.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk DailyMix-Phone-v1.4.0.apk
+          cp wear/build/outputs/apk/debug/wear-debug.apk DailyMix-Watch-v1.4.0.apk
+          ls -lh DailyMix-Phone-v1.4.0.apk DailyMix-Watch-v1.4.0.apk
 
-      - name: Build Phone Health Connect APK
-        run: |
-          set -o pipefail
-          if ! gradle :app:assembleDebug --no-daemon 2>&1 | tee app-build.log; then
-            ERR=$(grep -E "(e: |FAILURE:|What went wrong:|> |Caused by:)" app-build.log | head -n 15 | tr '\n' ' ')
-            echo "::error title=Phone Build Error::${ERR:0:900}"
-            exit 1
-          fi
-          cp app/build/outputs/apk/debug/app-debug.apk DailyMix-HealthConnect-v1.3.0.apk
-          ls -lh DailyMix-HealthConnect-v1.3.0.apk
-
-      - name: Upload Watch APK artifact
+      - name: Upload Both APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DailyMix-Watch-APK
-          path: DailyMix-Watch-v1.0.0.apk
+          name: DailyMix-v1.4.0-Synced-APKs
+          path: |
+            DailyMix-Phone-v1.4.0.apk
+            DailyMix-Watch-v1.4.0.apk
 
-      - name: Publish Standalone Watch APK Release (watch-v1.0.0)
+      - name: Publish GitHub Release (v1.4.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: watch-v1.0.0
-          name: DailyMix Watch v1.0.0 (Standalone Galaxy Watch 9 App)
+          tag_name: v1.4.0
+          name: DailyMix v1.4.0 (Synced Phone + Galaxy Watch 9 + Samsung Health)
           body: |
-            ### Standalone Wear OS App — No Phone Needed!
-            - **`DailyMix-Watch-v1.0.0.apk`** — Dedicated round-AMOLED **Galaxy Watch 9 / Wear OS** app (`com.dailymix.watch`) with:
-              - **100% standalone** (`com.google.android.wearable.standalone=true`) — zero phone connection required.
-              - **Live Heart Rate & Calorie tracking** directly from **Galaxy Watch 9 Health Services sensors** (`ExerciseType.CALISTHENICS`), with Keytel HR-formula fallback.
-              - **Full wrist controls**: `START`, `Pause` / `Resume`, `Prev`, `Next`, `End`, `Shuffle`, `Focus`, `−5 / +5 min` & `+1 min` duration picker.
-              - **Round bezel progress ring** + crisp haptic cues on transitions and 3-2-1 countdown.
+            ### Install BOTH APKs (Same Package ID & Matching Signature!)
+            - **`DailyMix-Phone-v1.4.0.apk`** — Android phone app with Health Connect (`1.1.0`) two-way Samsung Health sync (Exercise, Calories & Watch **Heart Rate curves**), voice coach, animated male coach, and Wearable Data Layer sync.
+            - **`DailyMix-Watch-v1.4.0.apk`** — Galaxy Watch 9 / Wear OS app with **Health Services (`1.1.0`)** live Heart Rate & Calorie tracking and Wearable Data Layer sync.
+
+            ### How They Work Together
+            - Start a workout on **Phone** → auto-starts on **Watch 9** with live HR & calories!
+            - Start a workout on **Watch 9** → auto-starts on **Phone** with voice coach & animated male figure!
+            - **Pause / Resume / Prev / Next / End** syncs both ways in real time.
+            - Live **♥ bpm** & **kcal** stream from Watch 9 to Phone every ~3 seconds.
+            - Finished workouts (with real Watch 9 calories & HR samples) persist via `DataClient` and sync automatically into **Health Connect → Samsung Health**!
           files: |
-            DailyMix-Watch-v1.0.0.apk
+            DailyMix-Phone-v1.4.0.apk
+            DailyMix-Watch-v1.4.0.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

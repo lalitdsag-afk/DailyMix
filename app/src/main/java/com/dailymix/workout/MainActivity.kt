@@ -33,7 +33,9 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
+import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
@@ -45,8 +47,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var pendingSpeech: String? = null
     private var pendingFlush = true
+    private var pendingRemoteStartJson: String? = null
     private lateinit var notificationManager: NotificationManager
     private lateinit var healthConnect: HealthConnectManager
+    private val messageClient by lazy { Wearable.getMessageClient(this) }
+    private val nodeClient by lazy { Wearable.getNodeClient(this) }
     private var receiverRegistered = false
 
     private val requestHealthPermissions = registerForActivityResult(
@@ -58,9 +63,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 Toast.makeText(this@MainActivity, "Health Connect connected!", Toast.LENGTH_SHORT).show()
             } else {
                 pushHealthJson(
-                    JSONObject().apply {
-                        put("statusMessage", "Health Connect permissions denied. Tap Connect to try again.")
-                    }
+                    JSONObject().put("statusMessage", "Health Connect permissions denied. Tap Connect to try again.")
                 )
             }
         }
@@ -71,9 +74,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             val action = intent?.action ?: return
             val jsAction = when (action) {
                 ACTION_WATCH_START -> {
-                    val open = Intent(context, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    context.startActivity(open)
+                    context.startActivity(
+                        Intent(context, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    )
                     "start"
                 }
                 ACTION_WATCH_PAUSE -> "pause"
@@ -85,12 +89,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
                 else -> null
             } ?: return
-            runOnUiThread {
-                webView?.evaluateJavascript(
-                    "window.__dailymixWatchAction && window.__dailymixWatchAction('$jsAction');",
-                    null
-                )
-            }
+            evalJs("window.__dailymixWatchAction && window.__dailymixWatchAction('$jsAction', true);")
         }
     }
 
@@ -139,6 +138,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             root.fitsSystemWindows = true
         }
 
+        pendingRemoteStartJson = intent?.getStringExtra(PhoneWearListenerService.EXTRA_REMOTE_START)
+
         webView = WebView(this).apply {
             setBackgroundColor(bgColor)
             isVerticalScrollBarEnabled = false
@@ -151,19 +152,26 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.textZoom = 100
-            webViewClient = WebViewClient()
             webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    checkWatchNodesAndPush()
+                    pendingRemoteStartJson?.let { payload ->
+                        pendingRemoteStartJson = null
+                        dispatchRemoteStartToWeb(payload)
+                    }
+                }
+            }
             addJavascriptInterface(AndroidBridge(this@MainActivity), "AndroidBridge")
         }
 
-        root.addView(
-            webView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
+        root.addView(webView, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+
+        PhoneEventBus.listener = { event, payload ->
+            runOnUiThread { handlePhoneBusEvent(event, payload) }
+        }
 
         if (savedInstanceState == null) {
             webView?.loadUrl("file:///android_asset/www/index.html")
@@ -172,24 +180,82 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun pushHealthJson(json: JSONObject) {
-        val escaped = JSONObject.quote(json.toString())
-        runOnUiThread {
-            webView?.evaluateJavascript(
-                "window.__dailymixOnHealthData && window.__dailymixOnHealthData($escaped);",
-                null
-            )
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val extra = intent.getStringExtra(PhoneWearListenerService.EXTRA_REMOTE_START)
+        if (!extra.isNullOrBlank()) {
+            intent.removeExtra(PhoneWearListenerService.EXTRA_REMOTE_START)
+            dispatchRemoteStartToWeb(extra)
         }
     }
 
+    private fun handlePhoneBusEvent(event: String, payload: String) {
+        when (event) {
+            PhoneWearListenerService.EVENT_REMOTE_START -> dispatchRemoteStartToWeb(payload)
+            PhoneWearListenerService.EVENT_CONTROL -> {
+                runCatching {
+                    val action = JSONObject(payload).optString("action")
+                    if (action.isNotBlank()) {
+                        evalJs("window.__dailymixWatchAction && window.__dailymixWatchAction('$action', true);")
+                    }
+                }
+            }
+            PhoneWearListenerService.EVENT_HEALTH_LIVE -> {
+                val q = JSONObject.quote(payload)
+                evalJs("window.__dailymixWatchLiveMetrics && window.__dailymixWatchLiveMetrics($q);")
+            }
+            PhoneWearListenerService.EVENT_SUMMARY -> {
+                val q = JSONObject.quote(payload)
+                evalJs("window.__dailymixWatchSummary && window.__dailymixWatchSummary($q);")
+                lifecycleScope.launch { pushHealthSummaryToWeb() }
+            }
+        }
+    }
+
+    private fun dispatchRemoteStartToWeb(payload: String) {
+        val q = JSONObject.quote(payload)
+        evalJs("window.__dailymixRemoteStart && window.__dailymixRemoteStart($q);")
+    }
+
+    private fun evalJs(script: String) {
+        runOnUiThread { webView?.evaluateJavascript(script, null) }
+    }
+
+    private fun checkWatchNodesAndPush() {
+        lifecycleScope.launch {
+            val node = runCatching { nodeClient.connectedNodes.await().firstOrNull() }.getOrNull()
+            val obj = JSONObject().apply {
+                put("connected", node != null)
+                put("name", node?.displayName ?: "")
+            }
+            evalJs("window.__dailymixWatchStatus && window.__dailymixWatchStatus(${JSONObject.quote(obj.toString())});")
+        }
+    }
+
+    private fun sendToWatch(path: String, jsonStr: String) {
+        val bytes = jsonStr.toByteArray(Charsets.UTF_8)
+        lifecycleScope.launch {
+            runCatching {
+                val nodes = nodeClient.connectedNodes.await()
+                nodes.forEach { n ->
+                    messageClient.sendMessage(n.id, path, bytes).await()
+                }
+            }
+        }
+    }
+
+    private fun pushHealthJson(json: JSONObject) {
+        evalJs("window.__dailymixOnHealthData && window.__dailymixOnHealthData(${JSONObject.quote(json.toString())});")
+    }
+
     private suspend fun pushHealthSummaryToWeb() {
-        val summary = healthConnect.readTodaySummary()
+        val s = healthConnect.readTodaySummary()
         val obj = JSONObject().apply {
-            put("statusMessage", summary.statusMessage)
-            put("connected", summary.connected)
-            if (summary.steps != null) put("steps", summary.steps)
-            if (summary.avgHr != null) put("avgHr", summary.avgHr)
-            if (summary.calories != null) put("calories", summary.calories)
+            put("statusMessage", s.statusMessage)
+            put("connected", s.connected)
+            if (s.steps != null) put("steps", s.steps)
+            if (s.avgHr != null) put("avgHr", s.avgHr)
+            if (s.calories != null) put("calories", s.calories)
         }
         pushHealthJson(obj)
     }
@@ -197,14 +263,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
-                CHANNEL_ID,
-                "Live Workout & Watch Controls",
-                NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID, "Live Workout & Watch Controls", NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Mirrors live workout progress with Start, Pause, Resume, Next & Stop controls to Galaxy Watch 9."
-                setShowBadge(false)
-                enableVibration(false)
-                setSound(null, null)
+                description = "Mirrors live workout progress with Start, Pause, Resume, Next & Stop controls."
+                setShowBadge(false); enableVibration(false); setSound(null, null)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             notificationManager.createNotificationChannel(ch)
@@ -214,174 +276,98 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun registerWatchReceiver() {
         if (receiverRegistered) return
         val filter = IntentFilter().apply {
-            addAction(ACTION_WATCH_START)
-            addAction(ACTION_WATCH_PAUSE)
-            addAction(ACTION_WATCH_RESUME)
-            addAction(ACTION_WATCH_NEXT)
-            addAction(ACTION_WATCH_STOP)
+            addAction(ACTION_WATCH_START); addAction(ACTION_WATCH_PAUSE)
+            addAction(ACTION_WATCH_RESUME); addAction(ACTION_WATCH_NEXT); addAction(ACTION_WATCH_STOP)
         }
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(watchActionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(watchActionReceiver, filter)
-        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(watchActionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(watchActionReceiver, filter)
         receiverRegistered = true
     }
 
-    private fun makeActionPendingIntent(action: String, reqCode: Int): PendingIntent {
-        val i = Intent(action).setPackage(packageName)
-        return PendingIntent.getBroadcast(
-            this, reqCode, i,
+    private fun makeActionPendingIntent(action: String, reqCode: Int): PendingIntent =
+        PendingIntent.getBroadcast(
+            this, reqCode, Intent(action).setPackage(packageName),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-    }
 
-    private fun makeOpenAppPendingIntent(): PendingIntent {
-        val open = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        return PendingIntent.getActivity(
-            this, 100, open,
+    private fun makeOpenAppPendingIntent(): PendingIntent =
+        PendingIntent.getActivity(
+            this, 100,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-    }
 
-    private fun canPostNotifications(): Boolean {
-        return Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    }
+    private fun canPostNotifications(): Boolean =
+        Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private fun showWatchReadyNotification(title: String, durationMin: Int) {
-        if (!canPostNotifications()) {
-            if (Build.VERSION.SDK_INT >= 33) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIF)
-            }
-            return
-        }
+        if (!canPostNotifications()) return
         val b = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("DailyMix Ready · $durationMin min")
-            .setContentText("$title — tap Start on your watch")
+            .setContentText("$title — tap Start")
             .setColor(Color.parseColor("#0D9488"))
             .setCategory(Notification.CATEGORY_WORKOUT)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
-            .setOngoing(false)
             .setContentIntent(makeOpenAppPendingIntent())
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_play,
-                    "Start",
-                    makeActionPendingIntent(ACTION_WATCH_START, 1)
-                ).build()
-            )
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_play, "Start", makeActionPendingIntent(ACTION_WATCH_START, 1)).build())
         notificationManager.notify(NOTIF_ID, b.build())
     }
 
-    private fun updateWorkoutNotificationInternal(
-        title: String,
-        subtitle: String,
-        progressPct: Int,
-        isPaused: Boolean
-    ) {
+    private fun updateWorkoutNotificationInternal(title: String, subtitle: String, progressPct: Int, isPaused: Boolean) {
         if (!canPostNotifications()) return
         val b = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(if (isPaused) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
-            .setContentTitle(title)
-            .setContentText(subtitle)
+            .setContentTitle(title).setContentText(subtitle)
             .setProgress(100, progressPct.coerceIn(0, 100), false)
             .setColor(Color.parseColor("#0D9488"))
             .setCategory(Notification.CATEGORY_WORKOUT)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setOnlyAlertOnce(true)
-            .setOngoing(true)
+            .setOnlyAlertOnce(true).setOngoing(true)
             .setContentIntent(makeOpenAppPendingIntent())
-            .addAction(
-                Notification.Action.Builder(
-                    if (isPaused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause,
-                    if (isPaused) "Resume" else "Pause",
-                    makeActionPendingIntent(if (isPaused) ACTION_WATCH_RESUME else ACTION_WATCH_PAUSE, 2)
-                ).build()
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_media_next,
-                    "Next",
-                    makeActionPendingIntent(ACTION_WATCH_NEXT, 3)
-                ).build()
-            )
-            .addAction(
-                Notification.Action.Builder(
-                    android.R.drawable.ic_menu_close_clear_cancel,
-                    "Stop",
-                    makeActionPendingIntent(ACTION_WATCH_STOP, 4)
-                ).build()
-            )
+            .addAction(Notification.Action.Builder(if (isPaused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause, if (isPaused) "Resume" else "Pause", makeActionPendingIntent(if (isPaused) ACTION_WATCH_RESUME else ACTION_WATCH_PAUSE, 2)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "Next", makeActionPendingIntent(ACTION_WATCH_NEXT, 3)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Stop", makeActionPendingIntent(ACTION_WATCH_STOP, 4)).build())
         notificationManager.notify(NOTIF_ID, b.build())
     }
 
-    private fun clearWorkoutNotificationInternal() {
-        notificationManager.cancel(NOTIF_ID)
-    }
+    private fun clearWorkoutNotificationInternal() { notificationManager.cancel(NOTIF_ID) }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS && tts != null) {
             runCatching {
                 val res = tts!!.setLanguage(Locale.ENGLISH)
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts!!.setLanguage(Locale.US)
-                }
-                tts!!.setSpeechRate(0.98f)
-                tts!!.setPitch(0.98f)
-                tts!!.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) tts!!.setLanguage(Locale.US)
+                tts!!.setSpeechRate(0.98f); tts!!.setPitch(0.98f)
+                tts!!.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 ttsReady = true
-                pendingSpeech?.let {
-                    speakInternal(it, pendingFlush)
-                    pendingSpeech = null
-                }
+                pendingSpeech?.let { speakInternal(it, pendingFlush); pendingSpeech = null }
             }
         }
     }
 
     private fun speakInternal(text: String, flush: Boolean) {
-        val engine = tts ?: return
-        if (text.isBlank()) return
-        if (!ttsReady) {
-            pendingSpeech = text
-            pendingFlush = flush
-            return
-        }
-        runCatching {
-            val mode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            engine.speak(text.trim(), mode, null, "dm_${System.nanoTime()}")
-        }
+        val e = tts ?: return; if (text.isBlank()) return
+        if (!ttsReady) { pendingSpeech = text; pendingFlush = flush; return }
+        runCatching { e.speak(text.trim(), if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "dm_${System.nanoTime()}") }
     }
 
-    private fun stopSpeakingInternal() {
-        pendingSpeech = null
-        runCatching { tts?.stop() }
+    private fun stopSpeakingInternal() { pendingSpeech = null; runCatching { tts?.stop() } }
+
+    override fun onResume() {
+        super.onResume()
+        checkWatchNodesAndPush()
     }
 
-    override fun onPause() {
-        super.onPause()
-        stopSpeakingInternal()
-    }
+    override fun onPause() { super.onPause(); stopSpeakingInternal() }
 
     override fun onDestroy() {
-        if (receiverRegistered) {
-            runCatching { unregisterReceiver(watchActionReceiver) }
-            receiverRegistered = false
-        }
-        clearWorkoutNotificationInternal()
-        stopSpeakingInternal()
-        runCatching { tts?.shutdown() }
-        tts = null
-        webView?.destroy()
-        webView = null
+        PhoneEventBus.listener = null
+        if (receiverRegistered) { runCatching { unregisterReceiver(watchActionReceiver) }; receiverRegistered = false }
+        clearWorkoutNotificationInternal(); stopSpeakingInternal()
+        runCatching { tts?.shutdown() }; tts = null
+        webView?.destroy(); webView = null
         super.onDestroy()
     }
 
@@ -389,19 +375,30 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     override fun onBackPressed() {
         val wv = webView
         if (wv != null) {
-            wv.evaluateJavascript(
-                "(window.__dailymixHandleBack && window.__dailymixHandleBack()) ? 'HANDLED' : 'EXIT'"
-            ) { result ->
-                if (result == null || !result.contains("HANDLED")) {
-                    runOnUiThread { super@MainActivity.onBackPressed() }
-                }
+            wv.evaluateJavascript("(window.__dailymixHandleBack && window.__dailymixHandleBack()) ? 'HANDLED' : 'EXIT'") { result ->
+                if (result == null || !result.contains("HANDLED")) runOnUiThread { super@MainActivity.onBackPressed() }
             }
-        } else {
-            super.onBackPressed()
-        }
+        } else super.onBackPressed()
     }
 
     private inner class AndroidBridge(private val ctx: Context) {
+
+        // --- Bidirectional Wearable Data Layer (Phone <-> Galaxy Watch 9) ---
+        @JavascriptInterface
+        fun notifyWatchStart(payloadJson: String) {
+            sendToWatch(PhoneWearListenerService.PATH_START_ON_WATCH, payloadJson)
+        }
+
+        @JavascriptInterface
+        fun notifyWatchControl(action: String, segIndex: Int) {
+            val obj = JSONObject().put("action", action).put("segIndex", segIndex)
+            sendToWatch(PhoneWearListenerService.PATH_CONTROL, obj.toString())
+        }
+
+        @JavascriptInterface
+        fun checkWatchConnection() {
+            checkWatchNodesAndPush()
+        }
 
         @JavascriptInterface
         fun isHealthConnectAvailable(): Boolean = healthConnect.isAvailable()
@@ -409,40 +406,21 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         @JavascriptInterface
         fun connectHealthConnect() {
             runOnUiThread {
-                if (!healthConnect.isAvailable()) {
-                    healthConnect.openHealthConnectStoreOrSettings()
-                } else {
-                    requestHealthPermissions.launch(healthConnect.requiredPermissions)
-                }
+                if (!healthConnect.isAvailable()) healthConnect.openHealthConnectStoreOrSettings()
+                else requestHealthPermissions.launch(healthConnect.requiredPermissions)
             }
         }
 
         @JavascriptInterface
-        fun readHealthSummary() {
-            lifecycleScope.launch { pushHealthSummaryToWeb() }
-        }
+        fun readHealthSummary() { lifecycleScope.launch { pushHealthSummaryToWeb() } }
 
         @JavascriptInterface
-        fun syncWorkoutToHealthConnect(
-            title: String,
-            startEpochMs: Double,
-            endEpochMs: Double,
-            estimatedKcal: Double
-        ) {
+        fun syncWorkoutToHealthConnect(title: String, startEpochMs: Double, endEpochMs: Double, estimatedKcal: Double) {
             lifecycleScope.launch {
                 val ok = runCatching {
-                    healthConnect.writeWorkout(
-                        title = title,
-                        startEpochMs = startEpochMs.toLong(),
-                        endEpochMs = endEpochMs.toLong(),
-                        estimatedKcal = estimatedKcal
-                    )
+                    healthConnect.writeWorkout(title, startEpochMs.toLong(), endEpochMs.toLong(), estimatedKcal)
                 }.getOrDefault(false)
-                runOnUiThread {
-                    if (ok) {
-                        Toast.makeText(ctx, "Workout synced to Samsung Health via Health Connect", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                runOnUiThread { if (ok) Toast.makeText(ctx, "Workout synced to Samsung Health!", Toast.LENGTH_SHORT).show() }
                 pushHealthSummaryToWeb()
             }
         }
@@ -458,19 +436,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
 
         @JavascriptInterface
-        fun clearWorkoutNotification() {
-            runOnUiThread { clearWorkoutNotificationInternal() }
-        }
+        fun clearWorkoutNotification() { runOnUiThread { clearWorkoutNotificationInternal() } }
 
         @JavascriptInterface
-        fun speak(text: String, flush: Boolean) {
-            runOnUiThread { speakInternal(text, flush) }
-        }
+        fun speak(text: String, flush: Boolean) { runOnUiThread { speakInternal(text, flush) } }
 
         @JavascriptInterface
-        fun stopSpeaking() {
-            runOnUiThread { stopSpeakingInternal() }
-        }
+        fun stopSpeaking() { runOnUiThread { stopSpeakingInternal() } }
 
         @JavascriptInterface
         fun setKeepScreenOn(keepOn: Boolean) {
@@ -484,51 +456,32 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         fun vibrate(ms: Int) {
             runCatching {
                 val v = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
-                if (!v.hasVibrator()) return
-                val dur = ms.coerceIn(15, 400).toLong()
-                v.vibrate(VibrationEffect.createOneShot(dur, VibrationEffect.DEFAULT_AMPLITUDE))
+                if (v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(ms.coerceIn(15, 400).toLong(), VibrationEffect.DEFAULT_AMPLITUDE))
             }
         }
 
         @JavascriptInterface
-        fun addCalendarEvent(
-            title: String,
-            description: String,
-            hour: Int,
-            minute: Int,
-            durationMin: Int,
-            byDayCsv: String
-        ): Boolean {
-            return runCatching {
+        fun addCalendarEvent(title: String, description: String, hour: Int, minute: Int, durationMin: Int, byDayCsv: String): Boolean =
+            runCatching {
                 val start = Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, hour)
-                    set(Calendar.MINUTE, minute)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
+                    set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute)
+                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                     if (timeInMillis < System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
                 }
-                val beginMs = start.timeInMillis
-                val endMs = beginMs + (maxOf(5, durationMin) * 60_000L)
-                val intent = Intent(Intent.ACTION_INSERT)
-                    .setData(CalendarContract.Events.CONTENT_URI)
+                val intent = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)
                     .putExtra(CalendarContract.Events.TITLE, title)
                     .putExtra(CalendarContract.Events.DESCRIPTION, description)
-                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, beginMs)
-                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMs)
-                if (byDayCsv.isNotBlank()) {
-                    intent.putExtra(CalendarContract.Events.RRULE, "FREQ=WEEKLY;BYDAY=${byDayCsv.trim()}")
-                }
-                startActivity(intent)
-                true
+                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start.timeInMillis)
+                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start.timeInMillis + (maxOf(5, durationMin) * 60_000L))
+                if (byDayCsv.isNotBlank()) intent.putExtra(CalendarContract.Events.RRULE, "FREQ=WEEKLY;BYDAY=${byDayCsv.trim()}")
+                startActivity(intent); true
             }.getOrDefault(false)
-        }
     }
 
     companion object {
         private const val CHANNEL_ID = "dailymix_workout_live"
         private const val NOTIF_ID = 1001
         private const val REQ_POST_NOTIF = 2001
-
         private const val ACTION_WATCH_START = "com.dailymix.workout.ACTION_WATCH_START"
         private const val ACTION_WATCH_PAUSE = "com.dailymix.workout.ACTION_WATCH_PAUSE"
         private const val ACTION_WATCH_RESUME = "com.dailymix.workout.ACTION_WATCH_RESUME"

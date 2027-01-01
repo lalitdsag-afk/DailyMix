@@ -8,11 +8,12 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.dailymix.watch"
+        // MUST match phone app's applicationId so Wearable Data Layer can communicate!
+        applicationId = "com.dailymix.workout"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 1005
+        versionName = "1.4.0-wear"
     }
 
     buildTypes {
@@ -38,6 +39,9 @@ dependencies {
     implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     // Official Wear OS Health Services SDK for real watch heart rate & calorie sensors
     implementation("androidx.health:health-services-client:1.1.0")
+    // Official Wearable Data Layer SDK (bidirectional Watch <-> Phone sync)
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
 }

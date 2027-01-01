@@ -8,8 +8,10 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -29,7 +31,8 @@ data class DailyHealthSummary(
 )
 
 /**
- * Wraps AndroidX Health Connect 1.1.0 for two-way Samsung Health / Galaxy Watch 9 sync.
+ * Wraps AndroidX Health Connect 1.1.0 for two-way Samsung Health / Galaxy Watch 9 sync,
+ * including real HeartRateRecord series & calorie burn received from the Wear OS app.
  */
 class HealthConnectManager(private val context: Context) {
 
@@ -39,92 +42,121 @@ class HealthConnectManager(private val context: Context) {
         HealthPermission.getWritePermission(TotalCaloriesBurnedRecord::class),
         HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
         HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
+        HealthPermission.getWritePermission(HeartRateRecord::class),
         HealthPermission.getReadPermission(HeartRateRecord::class),
         HealthPermission.getReadPermission(StepsRecord::class)
     )
 
-    fun getSdkStatus(): Int {
-        return HealthConnectClient.getSdkStatus(context, HEALTH_CONNECT_PACKAGE)
-    }
+    fun getSdkStatus(): Int = HealthConnectClient.getSdkStatus(context, HEALTH_CONNECT_PACKAGE)
 
-    fun isAvailable(): Boolean {
-        return getSdkStatus() == HealthConnectClient.SDK_AVAILABLE
-    }
+    fun isAvailable(): Boolean = getSdkStatus() == HealthConnectClient.SDK_AVAILABLE
 
-    fun getClientOrNull(): HealthConnectClient? {
-        return if (isAvailable()) HealthConnectClient.getOrCreate(context) else null
-    }
+    fun getClientOrNull(): HealthConnectClient? =
+        if (isAvailable()) HealthConnectClient.getOrCreate(context) else null
 
     fun openHealthConnectStoreOrSettings() {
         val status = getSdkStatus()
         if (status == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                data = Uri.parse("market://details?id=$HEALTH_CONNECT_PACKAGE")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$HEALTH_CONNECT_PACKAGE"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
             }
-            runCatching { context.startActivity(intent) }
         } else {
-            val intent = Intent("android.health.connect.action.HEALTH_HOME_SETTINGS").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching {
+                context.startActivity(
+                    Intent("android.health.connect.action.HEALTH_HOME_SETTINGS")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
             }
-            runCatching { context.startActivity(intent) }
         }
     }
 
     suspend fun hasAllPermissions(): Boolean {
         val client = getClientOrNull() ?: return false
-        val granted = client.permissionController.getGrantedPermissions()
-        return granted.containsAll(requiredPermissions)
+        return client.permissionController.getGrantedPermissions().containsAll(requiredPermissions)
     }
 
     /**
-     * Writes a finished DailyMix no-equipment workout to Health Connect.
-     * Samsung Health imports this automatically once enabled in:
-     *   Samsung Health -> Settings -> Health Connect
+     * Writes a finished workout (with optional real Galaxy Watch 9 heart rate samples)
+     * into Health Connect so Samsung Health imports the full session, calories & HR curve!
      */
     suspend fun writeWorkout(
         title: String,
         startEpochMs: Long,
         endEpochMs: Long,
-        estimatedKcal: Double
+        estimatedKcal: Double,
+        clientRecordId: String? = null,
+        hrSamples: List<Pair<Long, Long>> = emptyList(),
+        fromWatch: Boolean = false
     ): Boolean {
         val client = getClientOrNull() ?: return false
         if (!hasAllPermissions()) return false
 
         val startInstant = Instant.ofEpochMilli(startEpochMs)
         val endInstant = Instant.ofEpochMilli(maxOf(endEpochMs, startEpochMs + 60_000L))
-        val offset = ZoneOffset.systemDefault().rules.getOffset(startInstant)
+        val startOffset = ZoneOffset.systemDefault().rules.getOffset(startInstant)
         val endOffset = ZoneOffset.systemDefault().rules.getOffset(endInstant)
 
-        val records = mutableListOf<androidx.health.connect.client.records.Record>()
+        val watchDevice = Device(type = Device.TYPE_WATCH, manufacturer = "Samsung", model = "Galaxy Watch")
+        val makeMeta: (String) -> Metadata = { suffix ->
+            val recId = clientRecordId?.let { "dailymix-$it-$suffix" }
+            when {
+                fromWatch && recId != null -> Metadata.activelyRecorded(clientRecordId = recId, device = watchDevice)
+                fromWatch -> Metadata.activelyRecorded(device = watchDevice)
+                recId != null -> Metadata.manualEntry(clientRecordId = recId)
+                else -> Metadata.manualEntry()
+            }
+        }
+
+        val records = mutableListOf<Record>()
         records += ExerciseSessionRecord(
-            metadata = Metadata.manualEntry(),
+            metadata = makeMeta("session"),
             startTime = startInstant,
-            startZoneOffset = offset,
+            startZoneOffset = startOffset,
             endTime = endInstant,
             endZoneOffset = endOffset,
             exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS,
             title = title,
-            notes = "No-equipment daily mixed workout recorded by DailyMix."
+            notes = if (fromWatch) "Recorded live with Galaxy Watch sensors via DailyMix." else "No-equipment workout recorded by DailyMix."
         )
+
         if (estimatedKcal > 0.0) {
             records += TotalCaloriesBurnedRecord(
-                metadata = Metadata.manualEntry(),
+                metadata = makeMeta("kcal"),
                 startTime = startInstant,
-                startZoneOffset = offset,
+                startZoneOffset = startOffset,
                 endTime = endInstant,
                 endZoneOffset = endOffset,
                 energy = Energy.kilocalories(estimatedKcal)
             )
         }
+
+        if (hrSamples.isNotEmpty()) {
+            val validSamples = hrSamples
+                .filter { (_, bpm) -> bpm in 35..230 }
+                .sortedBy { it.first }
+                .map { (ts, bpm) ->
+                    val clampedTs = ts.coerceIn(startEpochMs, maxOf(endEpochMs, startEpochMs + 60_000L))
+                    HeartRateRecord.Sample(time = Instant.ofEpochMilli(clampedTs), beatsPerMinute = bpm)
+                }
+            if (validSamples.isNotEmpty()) {
+                records += HeartRateRecord(
+                    metadata = makeMeta("hr"),
+                    startTime = startInstant,
+                    startZoneOffset = startOffset,
+                    endTime = endInstant,
+                    endZoneOffset = endOffset,
+                    samples = validSamples
+                )
+            }
+        }
+
         client.insertRecords(records)
         return true
     }
 
-    /**
-     * Reads today's Steps, average Heart Rate (bpm), and Active Calories
-     * synced from Galaxy Watch 9 -> Samsung Health -> Health Connect.
-     */
     suspend fun readTodaySummary(): DailyHealthSummary {
         val client = getClientOrNull() ?: return DailyHealthSummary(
             statusMessage = "Install or enable Health Connect on this device to sync with Samsung Health.",
@@ -143,26 +175,19 @@ class HealthConnectManager(private val context: Context) {
         val range = TimeRangeFilter.between(startOfDay, now)
 
         val stepsTotal = runCatching {
-            client.aggregate(
-                AggregateRequest(metrics = setOf(StepsRecord.COUNT_TOTAL), timeRangeFilter = range)
-            )[StepsRecord.COUNT_TOTAL]
+            client.aggregate(AggregateRequest(setOf(StepsRecord.COUNT_TOTAL), range))[StepsRecord.COUNT_TOTAL]
         }.getOrNull()
 
         val activeKcal = runCatching {
             client.aggregate(
-                AggregateRequest(
-                    metrics = setOf(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL),
-                    timeRangeFilter = range
-                )
+                AggregateRequest(setOf(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL), range)
             )[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
         }.getOrNull()
 
         val avgHr = runCatching {
-            val hrResp = client.readRecords(
-                ReadRecordsRequest(recordType = HeartRateRecord::class, timeRangeFilter = range)
-            )
-            val samples = hrResp.records.flatMap { it.samples }
-            if (samples.isNotEmpty()) samples.map { it.beatsPerMinute }.average() else null
+            val resp = client.readRecords(ReadRecordsRequest(HeartRateRecord::class, range))
+            val all = resp.records.flatMap { it.samples }
+            if (all.isNotEmpty()) all.map { it.beatsPerMinute }.average() else null
         }.getOrNull()
 
         return DailyHealthSummary(
