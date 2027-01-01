@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
 
     private var selectedMinutes = 15
     private var selectedFocus = "Smart Mix"
+    private var selectedIntensity = "Intermediate"
     private var shuffleNonce = 0
     private var weightKg = 70
     private var ageYears = 30
@@ -129,6 +130,7 @@ class MainActivity : ComponentActivity() {
 
         selectedMinutes = prefs.getInt("duration", 15).coerceIn(1, 120)
         selectedFocus = prefs.getString("focus", "Smart Mix") ?: "Smart Mix"
+        selectedIntensity = prefs.getString("intensity", "Intermediate") ?: "Intermediate"
         weightKg = prefs.getInt("weightKg", 70).coerceIn(35, 180)
         ageYears = prefs.getInt("ageYears", 30).coerceIn(14, 90)
         completedCount = prefs.getInt("completedCount", 0)
@@ -363,6 +365,7 @@ class MainActivity : ComponentActivity() {
         prefs.edit()
             .putInt("duration", selectedMinutes)
             .putString("focus", selectedFocus)
+            .putString("intensity", selectedIntensity)
             .putInt("weightKg", weightKg)
             .putInt("ageYears", ageYears)
             .putInt("completedCount", completedCount)
@@ -393,7 +396,7 @@ class MainActivity : ComponentActivity() {
         val linkText = if (phoneConnectedName != null) "● Phone linked" else "● Standalone mode"
         val linkColor = if (phoneConnectedName != null) "#10B981" else "#64748B"
 
-        col.addView(label("DAILYMIX WATCH", 11f, "#14B8A6", true).apply { letterSpacing = 0.08f })
+        col.addView(label("LALIT'S FITNESS", 11f, "#14B8A6", true).apply { letterSpacing = 0.08f })
         col.addView(label("$resolved · ${completedCount} done", 11f, "#94A3B8", false).apply {
             setPadding(0, dp(2), 0, dp(2))
         })
@@ -450,6 +453,23 @@ class MainActivity : ComponentActivity() {
             }
         })
 
+        val levelColor = when (selectedIntensity) {
+            "Beginner" -> "#10B981"
+            "Hard" -> "#FB7185"
+            else -> "#38BDF8"
+        }
+        col.addView(pillButton("Level: $selectedIntensity", "#111827", levelColor, 11.5f, true, "#334155").apply {
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+            setOnClickListener {
+                val idx = WatchExerciseCatalog.INTENSITY_OPTIONS.indexOf(selectedIntensity)
+                selectedIntensity = WatchExerciseCatalog.INTENSITY_OPTIONS[(idx + 1) % WatchExerciseCatalog.INTENSITY_OPTIONS.size]
+                savePrefs(); buzz(25); showSetupScreen()
+            }
+        })
+
         col.addView(pillButton("Shuffle Mix", "#0F172A", "#94A3B8", 11f, false, "#1E293B").apply {
             setPadding(dp(12), dp(7), dp(12), dp(7))
             layoutParams = LinearLayout.LayoutParams(
@@ -486,7 +506,7 @@ class MainActivity : ComponentActivity() {
     // ============================================================
     private fun startLocalWorkout(notifyPhone: Boolean, focusOverride: String? = null) {
         val (resolved, segments) = WatchExerciseCatalog.buildPlan(
-            selectedMinutes, focusOverride ?: selectedFocus, shuffleNonce
+            selectedMinutes, focusOverride ?: selectedFocus, shuffleNonce, selectedIntensity
         )
         activeFocusName = resolved
         activePlan = segments
@@ -512,6 +532,7 @@ class MainActivity : ComponentActivity() {
                 JSONObject().apply {
                     put("focus", activeFocusName)
                     put("durationMin", selectedMinutes)
+                    put("intensity", selectedIntensity)
                     put("startEpochMs", workoutStartEpochMs)
                 }
             )

@@ -87,7 +87,7 @@ class PhoneWearListenerService : WearableListenerService() {
                     }
                 }
                 HealthConnectManager(applicationContext).writeWorkout(
-                    title = "DailyMix $focus Workout",
+                    title = "Lalit's Fitness $focus Workout",
                     startEpochMs = startMs,
                     endEpochMs = endMs,
                     estimatedKcal = calories,

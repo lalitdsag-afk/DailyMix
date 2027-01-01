@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DailyMix — No-Equipment Home Workout</title>
+  <title>Lalit's Fitness — No-Equipment Home Workout</title>
   
   <style>
     :root {
@@ -107,6 +107,7 @@
     .items-center { align-items: center; }
     .items-start { align-items: flex-start; }
     .items-end { align-items: flex-end; }
+    .justify-start { justify-content: flex-start; }
     .justify-center { justify-content: center; }
     .justify-between { justify-content: space-between; }
     .justify-end { justify-content: flex-end; }
@@ -132,6 +133,7 @@
     .space-y-1 > :not(:first-child) { margin-top: 0.25rem; }
     .space-y-1\.5 > :not(:first-child) { margin-top: 0.375rem; }
     .space-y-2 > :not(:first-child) { margin-top: 0.5rem; }
+    .space-y-2\.5 > :not(:first-child) { margin-top: 0.625rem; }
     .space-y-3 > :not(:first-child) { margin-top: 0.75rem; }
     .space-y-4 > :not(:first-child) { margin-top: 1rem; }
     .space-y-5 > :not(:first-child) { margin-top: 1.25rem; }
@@ -226,6 +228,7 @@
     .pb-2 { padding-bottom: 0.5rem; }
     .pb-4 { padding-bottom: 1rem; }
     .pb-20 { padding-bottom: 5rem; }
+    .pr-1 { padding-right: 0.25rem; }
 
     /* Overflow */
     .overflow-hidden { overflow: hidden; }
@@ -303,6 +306,7 @@
     /* Responsive breakpoints matching Tailwind sm (640), md (768), lg (1024) */
     @media (min-width: 640px) {
       .sm\:flex { display: flex; }
+      .sm\:inline-flex { display: inline-flex; }
       .sm\:hidden { display: none !important; }
       .sm\:flex-row { flex-direction: row; }
       .sm\:items-center { align-items: center; }
@@ -409,11 +413,12 @@
             </svg>
           </div>
           <div class="min-w-0">
-            <h1 class="text-lg font-semibold tracking-tight leading-tight text-[var(--foreground)]">DailyMix</h1>
+            <h1 class="text-lg font-semibold tracking-tight leading-tight text-[var(--foreground)]">Lalit's Fitness</h1>
             <p id="header-subtitle" class="text-xs text-[var(--muted-foreground)] truncate">Zero equipment · Fresh mix every day</p>
           </div>
         </div>
         <div class="flex items-center gap-2 sm:hidden">
+          <button id="btn-open-ai-coach-mob" type="button" class="btn-tap px-2.5 py-1 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold whitespace-nowrap">AI Coach</button>
           <span id="mobile-streak-pill" class="text-xs font-medium px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)] tabular-nums">0d streak</span>
         </div>
       </div>
@@ -426,6 +431,7 @@
           <button data-tab="library" class="nav-btn btn-tap px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap">Library</button>
           <button data-tab="progress" class="nav-btn btn-tap px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap">Progress</button>
         </nav>
+        <button id="btn-open-ai-coach" type="button" class="hidden sm:inline-flex btn-tap px-3 py-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold shrink-0 whitespace-nowrap" title="Open built-in AI Fitness Coach">AI Coach</button>
         <div class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--card)] border border-[var(--border)] shrink-0">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--warning)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 2c.5 3.5 3.5 5 5 8a6 6 0 1 1-10 0c1.5-3 4.5-4.5 5-8Z" />
@@ -447,6 +453,33 @@
   <!-- Guided Workout Player Overlay -->
   <div id="player-modal" class="fixed inset-0 z-50 hidden flex-col bg-[var(--background)] text-[var(--foreground)] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Guided workout player">
     <div id="player-content" class="flex-1 flex flex-col max-w-2xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-6"></div>
+  </div>
+
+  <!-- Built-In Offline AI Fitness Coach Modal -->
+  <div id="ai-coach-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center p-0 sm:p-4" style="background: rgba(0,0,0,0.48); backdrop-filter: blur(2px);" role="dialog" aria-modal="true" aria-label="AI Fitness Coach">
+    <div class="w-full sm:max-w-lg bg-[var(--card)] border border-[var(--border)] rounded-t-2xl sm:rounded-2xl p-4 sm:p-5 max-h-[88vh] flex flex-col gap-3 shadow-2xl animate-view">
+      <div class="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+        <div>
+          <h2 class="text-base font-semibold text-[var(--foreground)]">Lalit's AI Fitness Coach</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Smart offline coach · Uses your workout log & Watch data</p>
+        </div>
+        <button id="ai-coach-close" type="button" aria-label="Close AI Coach" class="btn-tap w-8 h-8 rounded-lg border border-[var(--border)] flex items-center justify-center text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="ai-coach-messages" class="flex-1 overflow-y-auto space-y-2.5 pr-1" style="min-height: 180px; max-height: 320px;"></div>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button data-ai-q="Create a 20 min weight loss workout" type="button" class="btn-tap px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--content)] text-xs font-medium text-[var(--foreground)]">Weight Loss 20m</button>
+        <button data-ai-q="What intensity should I pick?" type="button" class="btn-tap px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--content)] text-xs font-medium text-[var(--foreground)]">Best Intensity</button>
+        <button data-ai-q="Check my progress" type="button" class="btn-tap px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--content)] text-xs font-medium text-[var(--foreground)]">My Progress</button>
+        <button data-ai-q="I need knee friendly no jump moves" type="button" class="btn-tap px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--content)] text-xs font-medium text-[var(--foreground)]">Knee Friendly</button>
+        <button data-ai-q="Weight loss diet and recovery tips" type="button" class="btn-tap px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--content)] text-xs font-medium text-[var(--foreground)]">Fat Loss Tips</button>
+      </div>
+      <div class="flex items-center gap-2 pt-1">
+        <input id="ai-coach-input" type="text" placeholder="Ask about weight loss, intensity, recovery..." class="flex-1 px-3 py-2 rounded-xl bg-[var(--background)] border border-[var(--border)] text-sm text-[var(--foreground)]" />
+        <button id="ai-coach-send" type="button" class="btn-tap px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold">Ask</button>
+      </div>
+    </div>
   </div>
 
   <!-- Toast Notification -->
@@ -513,6 +546,12 @@
     'ca-walkout-burpee': 'burpee_walk',
     'ca-burpee': 'burpee',
     'ca-high-knees': 'high_knees',
+    'wl-fast-feet': 'high_knees',
+    'wl-squat-reach': 'squat',
+    'wl-knee-drive': 'march',
+    'wl-broad-march': 'high_knees',
+    'wl-butt-kicks': 'high_knees',
+    'wl-speed-jacks': 'jumping_jack',
 
     'cd-childs-pose': 'childs_pose',
     'cd-figure4': 'figure4',
@@ -1330,6 +1369,14 @@
         { id: 'ca-burpee', name: 'Full Burpees', category: 'Cardio', phase: 'main', muscle: 'Full Body Power', difficulty: 3, impact: 'high', pose: 'cardio', kcalPerMin: 12.0, cues: ['Drop hands to floor, hop back to crisp plank.', 'Lower chest toward mat or hold strong plank.', 'Hop feet wide outside hands and jump lightly overhead.'], breathing: 'Exhale at bottom and on jump.', easier: 'Switch to no-jump walkout burpees.', harder: 'Add chest-to-floor push-up and tuck jump.' },
         { id: 'ca-high-knees', name: 'High Knees', category: 'Cardio', phase: 'main', muscle: 'Cardio & Core', difficulty: 2, impact: 'high', pose: 'cardio', kcalPerMin: 11.0, cues: ['Pump arms crisply at 90 degrees.', 'Drive knees swiftly up to hip level on balls of feet.', 'Stay tall through the chest and land quietly.'], breathing: 'Steady rhythmic puffs.', easier: 'March swiftly without leaving the floor.', harder: 'Sprint cadence for the full interval.' },
 
+        // --- Dedicated Weight Loss / High-Burn Finishers ---
+        { id: 'wl-fast-feet', name: 'Fast Feet Shuffle', category: 'Cardio', phase: 'main', muscle: 'Full Body Fat Burn', difficulty: 1, impact: 'low', pose: 'cardio', kcalPerMin: 9.0, cues: ['Adopt a soft athletic quarter-squat stance.', 'Tap balls of feet rapidly and quietly in place.', 'Pump arms fast and keep chest tall throughout.'], breathing: 'Quick rhythmic breaths — stay loose.', easier: 'Take a lighter, slower quick-step march.', harder: 'Drop hips lower and sprint the final 10 seconds.' },
+        { id: 'wl-squat-reach', name: 'Squat to Overhead Reach', category: 'Cardio', phase: 'main', muscle: 'Legs & Cardio Burn', difficulty: 1, impact: 'low', pose: 'squat', kcalPerMin: 8.5, cues: ['Squat down keeping heels grounded and chest lifted.', 'Drive up tall onto tiptoes while reaching arms overhead.', 'Flow smoothly without pausing to maximize calorie burn.'], breathing: 'Inhale squatting down, exhale reaching high.', easier: 'Keep feet flat instead of rising onto toes.', harder: 'Speed up tempo into a continuous metabolic flow.' },
+        { id: 'wl-knee-drive', name: 'Standing Knee Drives', category: 'Cardio', phase: 'main', muscle: 'Core & Fat Burn', difficulty: 1, impact: 'low', pose: 'cardio', kcalPerMin: 8.5, cues: ['Step one foot back with arms extended overhead.', 'Crunch knee swiftly to chest while pulling elbows down.', 'Switch sides halfway through the timer.'], breathing: 'Sharp exhale on every knee crunch.', easier: 'Keep arms lower and step steadily.', harder: 'Add a quick bounce on the standing foot.' },
+        { id: 'wl-broad-march', name: 'Power Knee Repeater', category: 'Cardio', phase: 'main', muscle: 'Glutes, Core & Cardio', difficulty: 2, impact: 'low', pose: 'cardio', kcalPerMin: 9.5, cues: ['Lean slightly forward with weight on the front bent leg.', 'Drive back knee up rapidly toward chest for brisk reps.', 'Switch legs cleanly halfway through.'], breathing: 'Short sharp exhales matching knee drives.', easier: 'Slow the tempo with hands on hips.', harder: 'Keep front leg deeply bent the entire interval.' },
+        { id: 'wl-butt-kicks', name: 'Butt Kicks', category: 'Cardio', phase: 'main', muscle: 'Hamstrings & Cardio', difficulty: 2, impact: 'high', pose: 'cardio', kcalPerMin: 10.5, cues: ['Jog lightly in place kicking heels swiftly toward glutes.', 'Pump elbows briskly close beside your ribs.', 'Land whisper-soft on the balls of your feet.'], breathing: 'Inhale two beats, exhale two beats.', easier: 'Alternate quick hamstring curls with no jump.', harder: 'Increase cadence to maximum sprint speed.' },
+        { id: 'wl-speed-jacks', name: 'Speed Star Jacks', category: 'Cardio', phase: 'main', muscle: 'Full Body Power Burn', difficulty: 3, impact: 'high', pose: 'cardio', kcalPerMin: 12.5, cues: ['Dip briefly into a crisp narrow quarter-squat.', 'Explode outward into a wide star shape with soft elbows.', 'Absorb softly right back into the next rep.'], breathing: 'Forceful exhale on every outward burst.', easier: 'Perform brisk no-jump step jacks with deep squat.', harder: 'Minimize floor contact time between reps.' },
+
         // --- Cool-Down ---
         { id: 'cd-childs-pose', name: 'Child\'s Pose Breathing', category: 'Mobility', phase: 'cooldown', muscle: 'Back & Hips', difficulty: 1, impact: 'low', pose: 'crawl', kcalPerMin: 2.5, cues: ['Sink hips back toward heels with knees slightly wide.', 'Walk fingertips forward and melt chest gently down.', 'Let your forehead rest and widen breath across lower ribs.'], breathing: 'Inhale 4s, exhale 6s.', easier: 'Fold arms under your forehead.', harder: 'Walk hands slightly left then right for lat length.' },
         { id: 'cd-figure4', name: 'Supine Figure-4 Stretch', category: 'Mobility', phase: 'cooldown', muscle: 'Glutes & Hips', difficulty: 1, impact: 'low', pose: 'bridge', kcalPerMin: 2.5, cues: ['Cross right ankle over left thigh on your back.', 'Pull left thigh gently toward chest until glute lengthens.', 'Switch sides halfway through the timer.'], breathing: 'Long slow exhales to release tension.', easier: 'Keep grounded foot on the floor.', harder: 'Press raised knee softly forward with elbow.' },
@@ -1448,9 +1495,9 @@
       ];
 
       const INTENSITY_CONFIG = {
-        easy: { label: 'Easy', work: 30, rest: 30, maxDiff: 1, desc: '30s work · 30s rest' },
-        steady: { label: 'Steady', work: 40, rest: 20, maxDiff: 2, desc: '40s work · 20s rest' },
-        sweat: { label: 'Sweat', work: 45, rest: 15, maxDiff: 3, desc: '45s work · 15s rest' }
+        easy: { label: 'Beginner', work: 30, rest: 30, maxDiff: 1, desc: '30s work · 30s rest' },
+        steady: { label: 'Intermediate', work: 40, rest: 20, maxDiff: 2, desc: '40s work · 20s rest' },
+        sweat: { label: 'Hard', work: 45, rest: 15, maxDiff: 3, desc: '45s work · 15s rest' }
       };
 
       const STORAGE_KEY = 'dailymix_state_v1';
@@ -1619,6 +1666,9 @@
           });
 
           const buildCategoryOrder = () => {
+            if (resolvedFocus === 'Weight Loss') {
+              return ['Cardio', 'Lower', 'Cardio', 'Core', 'Upper', 'Cardio'];
+            }
             if (resolvedFocus === 'Full Body') {
               return ['Lower', 'Upper', 'Core', 'Cardio'];
             }
@@ -1865,8 +1915,8 @@
         const [hhN, mmN] = (state.schedule.time || '07:30').split(':').map(n => parseInt(n, 10));
         if (window.AndroidBridge && window.AndroidBridge.addCalendarEvent) {
           window.AndroidBridge.addCalendarEvent(
-            `DailyMix Home Workout (${state.duration} min)`,
-            'No-equipment daily mixed home workout. Open DailyMix to start today\'s routine.',
+            `Lalit's Fitness Home Workout (${state.duration} min)`,
+            'No-equipment daily mixed home workout. Open Lalit\'s Fitness to start today\'s routine.',
             hhN || 7,
             mmN || 30,
             state.duration,
@@ -1892,19 +1942,19 @@
         const ics = [
           'BEGIN:VCALENDAR',
           'VERSION:2.0',
-          'PRODID:-//DailyMix//Home Workout//EN',
+          'PRODID:-//Lalit\'s Fitness//Home Workout//EN',
           'BEGIN:VEVENT',
           `UID:dailymix-${Date.now()}@local`,
           `DTSTAMP:${stamp(new Date())}Z`,
           `DTSTART:${stamp(start)}`,
           `DTEND:${stamp(end)}`,
           `RRULE:FREQ=WEEKLY;BYDAY=${activeDays}`,
-          `SUMMARY:DailyMix Home Workout (${state.duration} min · No Equipment)`,
-          'DESCRIPTION:Open DailyMix for today\'s fresh bodyweight mix.',
+          `SUMMARY:Lalit's Fitness Home Workout (${state.duration} min · No Equipment)`,
+          'DESCRIPTION:Open Lalit\'s Fitness for today\'s fresh bodyweight mix.',
           'BEGIN:VALARM',
           'TRIGGER:-PT5M',
           'ACTION:DISPLAY',
-          'DESCRIPTION:Time for your DailyMix home workout!',
+          'DESCRIPTION:Time for your Lalit\'s Fitness home workout!',
           'END:VALARM',
           'END:VEVENT',
           'END:VCALENDAR'
@@ -1940,7 +1990,7 @@
           state.lastReminderFired = key;
           saveState();
           playCueSound('start');
-          showToast(`It's ${fmtClock12(state.schedule.time)} — time for your ${state.duration}m DailyMix!`);
+          showToast(`It's ${fmtClock12(state.schedule.time)} — time for your ${state.duration}m Lalit's Fitness workout!`);
         }
       }, 20000);
 
@@ -1993,7 +2043,7 @@
         const nextInfo = getNextSessionInfo();
         const doneToday = state.history.some(h => h.date === todayKeyStr);
         const durations = [5, 10, 15, 20, 30, 45];
-        const focuses = ['Smart Mix', 'Full Body', 'Upper', 'Lower', 'Core', 'Cardio', 'Mobility'];
+        const focuses = ['Smart Mix', 'Weight Loss', 'Full Body', 'Upper', 'Lower', 'Core', 'Cardio', 'Mobility'];
 
         const totalMain = Math.max(1, plan.mainUnique.length);
         const breakdownEntries = Object.entries(plan.catCounts).filter(([, v]) => v > 0);
@@ -2145,7 +2195,7 @@
               <!-- Intensity, Focus & Quiet Mode -->
               <div class="pt-3 border-t border-[var(--border)] flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)] mr-1">Pace</span>
+                  <span class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)] mr-1">Intensity</span>
                   ${Object.entries(INTENSITY_CONFIG).map(([key, cfg]) => `
                     <button data-intensity="${key}" class="btn-tap px-2.5 py-1 rounded-lg text-xs font-medium border ${state.intensity === key ? 'bg-[var(--secondary)] text-[var(--secondary-foreground)] border-[var(--foreground)]' : 'border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}" title="${cfg.desc}">${cfg.label}</button>
                   `).join('')}
@@ -3219,7 +3269,7 @@
                 window.AndroidBridge.postWatchReadyNotification(`${p.resolvedFocus} Mix`, state.duration);
                 showToast('Sent Start button to your Watch notification');
               } else {
-                showToast('Install DailyMix APK on Android to mirror to Galaxy Watch 9');
+                showToast('Install Lalit\'s Fitness APK on Android to mirror to Galaxy Watch 9');
               }
             };
           }
@@ -3507,7 +3557,7 @@
           const endMs = Date.now();
           const startMs = endMs - Math.max(60000, (record.durationMin || 1) * 60000);
           window.AndroidBridge.syncWorkoutToHealthConnect(
-            `DailyMix ${record.focus} Workout`,
+            `Lalit's Fitness ${record.focus} Workout`,
             startMs,
             endMs,
             Number(record.kcal || 0)
@@ -3709,6 +3759,212 @@
           }
         }
       };
+
+      /* LALIT_AI_COACH */
+      let aiMessages = [];
+
+      function getAiReply(rawQ) {
+        const q = (rawQ || '').trim().toLowerCase();
+        const streak = computeStreak();
+        const totalDone = state.history.length;
+        const recent = state.history.slice(-5);
+        const last = recent[recent.length - 1];
+        const totalMin7d = state.history.filter(h => {
+          const d = new Date(h.date + 'T00:00:00');
+          return (Date.now() - d.getTime()) <= 7 * 86400000;
+        }).reduce((s, h) => s + (h.durationMin || 0), 0);
+        const avgHrRecs = state.history.filter(h => h.avgBpm > 0);
+        const avgHrAll = avgHrRecs.length ? Math.round(avgHrRecs.reduce((s, h) => s + h.avgBpm, 0) / avgHrRecs.length) : 0;
+
+        // Actionable workout generation: parse minutes & goal
+        const minMatch = q.match(/(\d{1,3})\s*(min|m\b)/);
+        if (q.includes('weight loss') || q.includes('fat loss') || q.includes('lose weight') || q.includes('belly')) {
+          if (/\b(tips?|diet|food|recovery|eat|eating|nutrition|meals?)\b/.test(q)) {
+            return {
+              text: 'For steady weight loss: pair 4–5 weekly Lalit\'s Fitness Weight Loss circuits (20–30 min at Intermediate or Hard) with 7,500–10,000 daily steps, a modest calorie deficit (300–500 kcal/day), high protein at every meal, and 7–8 hours of sleep.'
+            };
+          }
+          const mins = minMatch ? Math.max(5, Math.min(90, parseInt(minMatch[1], 10))) : Math.max(20, state.duration);
+          const nextLevel = q.includes('hard') ? 'sweat' : q.includes('beginner') || q.includes('easy') ? 'easy' : state.intensity;
+          return {
+            text: `I built a ${mins}-min Weight Loss circuit (${INTENSITY_CONFIG[nextLevel].label} pace) mixing cardio intervals with squats, core & upper body moves to keep your heart rate elevated and maximize calorie burn.`,
+            actionLabel: `Load ${mins}m Weight Loss`,
+            runAction: () => {
+              state.focus = 'Weight Loss';
+              state.duration = mins;
+              state.intensity = nextLevel;
+              resetCustomPlan();
+              saveState();
+              state.tab = 'today';
+              render();
+              closeAiCoach();
+              showToast(`Loaded ${mins}m Weight Loss (${INTENSITY_CONFIG[nextLevel].label})`);
+            }
+          };
+        }
+
+        if (q.includes('beginner') || q.includes('easy')) {
+          return {
+            text: 'Beginner mode uses 30s work / 30s rest and prioritizes low-complexity bodyweight moves so you nail form safely without burning out. Great for building consistency!',
+            actionLabel: 'Switch to Beginner',
+            runAction: () => {
+              state.intensity = 'easy';
+              resetCustomPlan(); saveState(); render(); closeAiCoach();
+              showToast('Intensity set to Beginner');
+            }
+          };
+        }
+
+        if (q.includes('hard') || q.includes('tough') || q.includes('intense')) {
+          return {
+            text: 'Hard mode pushes 45s work / 15s rest with advanced strength & high-burn finishers to maximize conditioning and calorie burn. Make sure you warm up thoroughly!',
+            actionLabel: 'Switch to Hard',
+            runAction: () => {
+              state.intensity = 'sweat';
+              resetCustomPlan(); saveState(); render(); closeAiCoach();
+              showToast('Intensity set to Hard');
+            }
+          };
+        }
+
+        if (q.includes('knee') || q.includes('joint') || q.includes('quiet') || q.includes('no jump') || q.includes('apartment')) {
+          return {
+            text: 'I recommend enabling No-Jump mode to replace jumping jacks, burpees, and high knees with joint-friendly moves like Step Jacks, Reverse Lunges, Glute Bridges, and Fast Feet.',
+            actionLabel: 'Enable No-Jump Mode',
+            runAction: () => {
+              state.quietMode = true;
+              resetCustomPlan(); saveState(); render(); closeAiCoach();
+              showToast('No-Jump mode enabled');
+            }
+          };
+        }
+
+        if (q.includes('intensity') || q.includes('level') || q.includes('should i')) {
+          const rec = (totalDone < 4 || (last && last.feeling === 'Tough'))
+            ? { key: 'easy', why: 'you are building your base or your last workout felt tough' }
+            : (recent.filter(r => r.feeling === 'Easy').length >= 2 || streak >= 7)
+              ? { key: 'sweat', why: 'your consistency is strong and recent sessions felt easy' }
+              : { key: 'steady', why: 'it balances calorie burn with clean recovery (40s work / 20s rest)' };
+          return {
+            text: `Based on your history (${totalDone} workouts, ${streak}d streak), I recommend ${INTENSITY_CONFIG[rec.key].label} because ${rec.why}.`,
+            actionLabel: `Use ${INTENSITY_CONFIG[rec.key].label}`,
+            runAction: () => {
+              state.intensity = rec.key;
+              resetCustomPlan(); saveState(); render(); closeAiCoach();
+              showToast(`Intensity set to ${INTENSITY_CONFIG[rec.key].label}`);
+            }
+          };
+        }
+
+        if (q.includes('progress') || q.includes('stat') || q.includes('streak') || q.includes('hr') || q.includes('heart')) {
+          const hrNote = avgHrAll ? ` Your average Watch HR across logged workouts is ${avgHrAll} bpm.` : '';
+          const tip = totalMin7d >= 120
+            ? 'Fantastic momentum — you are hitting strong weekly volume!'
+            : 'Aim for 150 active minutes/week — even a quick 15 min mix today moves you closer.';
+          return {
+            text: `Last 7 days: ${totalMin7d} active min across ${totalDone} total workouts (${streak}-day streak).${hrNote} ${tip}`
+          };
+        }
+
+        if (q.includes('rest') || q.includes('sore') || q.includes('recovery') || q.includes('stretch')) {
+          return {
+            text: 'Active recovery helps sore muscles heal faster without breaking your streak. Try a 10–15 min Mobility session today with gentle breathing.',
+            actionLabel: 'Load 15m Mobility',
+            runAction: () => {
+              state.focus = 'Mobility'; state.duration = 15; state.intensity = 'easy';
+              resetCustomPlan(); saveState(); state.tab = 'today'; render(); closeAiCoach();
+              showToast('Loaded 15m Mobility recovery');
+            }
+          };
+        }
+
+        return {
+          text: `You are currently set to ${state.duration} min · ${INTENSITY_CONFIG[state.intensity].label} · ${state.focus}. Ask me to "create a 20 min weight loss workout", "check my progress", "enable knee friendly mode", or "what intensity should I pick?"`
+        };
+      }
+
+      function renderAiMessages() {
+        const box = document.getElementById('ai-coach-messages');
+        if (!box) return;
+        box.innerHTML = aiMessages.map((m, idx) => `
+          <div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}">
+            <div class="rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm space-y-2 ${m.role === 'user' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]'}" style="max-width: 88%;">
+              <div>${escapeHtml(m.text)}</div>
+              ${m.role === 'ai' ? `
+                <div class="flex items-center gap-2 flex-wrap pt-0.5">
+                  ${m.actionLabel ? `<button data-ai-act="${idx}" type="button" class="btn-tap px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold">${escapeHtml(m.actionLabel)}</button>` : ''}
+                  <button data-ai-speak="${idx}" type="button" class="btn-tap px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--muted-foreground)]">Speak</button>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `).join('');
+        box.scrollTop = box.scrollHeight;
+        box.querySelectorAll('[data-ai-act]').forEach(btn => {
+          btn.onclick = () => {
+            const msg = aiMessages[parseInt(btn.dataset.aiAct, 10)];
+            if (msg && msg.runAction) msg.runAction();
+          };
+        });
+        box.querySelectorAll('[data-ai-speak]').forEach(btn => {
+          btn.onclick = () => {
+            const msg = aiMessages[parseInt(btn.dataset.aiSpeak, 10)];
+            if (msg && window.DailyMixCoach) window.DailyMixCoach.speakRaw(msg.text, true);
+          };
+        });
+      }
+
+      function askAiCoach(text) {
+        const clean = (text || '').trim();
+        if (!clean) return;
+        aiMessages.push({ role: 'user', text: clean });
+        const reply = getAiReply(clean);
+        aiMessages.push({ role: 'ai', ...reply });
+        renderAiMessages();
+        const inp = document.getElementById('ai-coach-input');
+        if (inp) inp.value = '';
+      }
+
+      function openAiCoach() {
+        if (!aiMessages.length) {
+          aiMessages.push({
+            role: 'ai',
+            text: `Hi Lalit! I'm your built-in offline fitness coach. Your current setup is ${state.duration} min · ${INTENSITY_CONFIG[state.intensity].label} · ${state.focus}. Tap a quick prompt below or ask me anything about weight loss, intensity, or recovery!`
+          });
+        }
+        const m = document.getElementById('ai-coach-modal');
+        if (!m) return;
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+        renderAiMessages();
+      }
+
+      function closeAiCoach() {
+        const m = document.getElementById('ai-coach-modal');
+        if (!m) return;
+        m.classList.add('hidden');
+        m.classList.remove('flex');
+      }
+
+      const aiOpenD = document.getElementById('btn-open-ai-coach');
+      const aiOpenM = document.getElementById('btn-open-ai-coach-mob');
+      const aiClose = document.getElementById('ai-coach-close');
+      const aiSend = document.getElementById('ai-coach-send');
+      const aiInput = document.getElementById('ai-coach-input');
+      const aiModalEl = document.getElementById('ai-coach-modal');
+      if (aiOpenD) aiOpenD.onclick = openAiCoach;
+      if (aiOpenM) aiOpenM.onclick = openAiCoach;
+      if (aiClose) aiClose.onclick = closeAiCoach;
+      if (aiSend && aiInput) {
+        aiSend.onclick = () => askAiCoach(aiInput.value);
+        aiInput.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); askAiCoach(aiInput.value); } };
+      }
+      if (aiModalEl) {
+        aiModalEl.addEventListener('click', (e) => { if (e.target.id === 'ai-coach-modal') closeAiCoach(); });
+        aiModalEl.querySelectorAll('[data-ai-q]').forEach(btn => {
+          btn.onclick = () => askAiCoach(btn.dataset.aiQ);
+        });
+      }
 
       // Android hardware back handler
       window.__dailymixHandleBack = function () {

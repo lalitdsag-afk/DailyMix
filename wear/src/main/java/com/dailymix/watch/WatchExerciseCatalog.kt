@@ -27,16 +27,17 @@ data class WorkoutSegment(
 
 object WatchExerciseCatalog {
 
-    val FOCUS_OPTIONS = listOf("Smart Mix", "Full Body", "Lower", "Upper", "Core", "Cardio", "Mobility")
+    val FOCUS_OPTIONS = listOf("Smart Mix", "Weight Loss", "Full Body", "Lower", "Upper", "Core", "Cardio", "Mobility")
+    val INTENSITY_OPTIONS = listOf("Beginner", "Intermediate", "Hard")
 
     private val WEEKLY_FOCUS = arrayOf(
-        "Mobility",  // Sun
-        "Full Body", // Mon
-        "Core",      // Tue
-        "Lower",     // Wed
-        "Upper",     // Thu
-        "Cardio",    // Fri
-        "Full Body"  // Sat
+        "Mobility",    // Sun
+        "Full Body",   // Mon
+        "Core",        // Tue
+        "Lower",       // Wed
+        "Upper",       // Thu
+        "Weight Loss", // Fri
+        "Full Body"    // Sat
     )
 
     val ALL: List<WatchExercise> = listOf(
@@ -83,11 +84,17 @@ object WatchExerciseCatalog {
         WatchExercise("co-flutter", "Flutter Kicks", "Core", "main", "Small crisp kicks", 6.5),
         WatchExercise("co-heel-taps", "Heel Taps", "Core", "main", "Reach side to side", 5.0),
 
-        // Cardio (apartment-friendly defaults)
+        // Cardio & Weight Loss high-burn moves
         WatchExercise("ca-step-jack", "Step Jacks", "Cardio", "main", "No-jump brisk rhythm", 6.5),
         WatchExercise("ca-shadow-box", "Shadow Boxing", "Cardio", "main", "Snap jab-cross guard", 8.5),
         WatchExercise("ca-skater", "Skater Steps", "Cardio", "main", "Glide side to side", 8.0),
         WatchExercise("ca-walk-burpee", "Walkout Burpee", "Cardio", "main", "Step back to plank", 8.5),
+        WatchExercise("wl-fast-feet", "Fast Feet Shuffle", "Cardio", "main", "Quick light taps", 9.0),
+        WatchExercise("wl-squat-reach", "Squat to Reach", "Lower", "main", "Drop low, drive tall", 8.5),
+        WatchExercise("wl-knee-drive", "Alternating Knee Drive", "Cardio", "main", "Pump arms briskly", 9.0),
+        WatchExercise("wl-broad-march", "Power Jack Reach", "Cardio", "main", "Wide step, arms high", 8.5),
+        WatchExercise("wl-butt-kicks", "Fast Butt Kicks", "Cardio", "main", "Heels to glutes fast", 9.0),
+        WatchExercise("wl-speed-jacks", "Speed Jacks", "Cardio", "main", "Crisp fast tempo", 9.5),
 
         // Cool-Down
         WatchExercise("cd-childs-pose", "Child's Pose", "Mobility", "cooldown", "Inhale 4s, exhale 6s", 2.5),
@@ -103,11 +110,23 @@ object WatchExerciseCatalog {
         return WEEKLY_FOCUS[day.coerceIn(0, 6)]
     }
 
-    fun buildPlan(minutes: Int, focusSetting: String, shuffleNonce: Int): Pair<String, List<WorkoutSegment>> {
+    private fun workRestForIntensity(intensity: String): Pair<Int, Int> = when (intensity) {
+        "Beginner" -> 30 to 30
+        "Hard" -> 45 to 15
+        else -> 40 to 20 // Intermediate
+    }
+
+    fun buildPlan(
+        minutes: Int,
+        focusSetting: String,
+        shuffleNonce: Int,
+        intensity: String = "Intermediate"
+    ): Pair<String, List<WorkoutSegment>> {
         val safeMin = min(120, max(1, minutes))
         val resolvedFocus = resolveTodayFocus(focusSetting)
+        val (workSec, restSec) = workRestForIntensity(intensity)
         val cal = Calendar.getInstance()
-        val seedStr = "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}-$resolvedFocus-$shuffleNonce"
+        val seedStr = "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}-$resolvedFocus-$intensity-$shuffleNonce"
         val rng = Random(seedStr.hashCode())
 
         val warmupCount = when {
@@ -128,12 +147,6 @@ object WatchExerciseCatalog {
         val mainBudgetMin = max(1.0, safeMin - warmCoolMin)
         val totalSlots = max(1, mainBudgetMin.roundToInt())
 
-        val rounds = when {
-            totalSlots >= 40 -> 4
-            totalSlots >= 20 -> 3
-            totalSlots >= 10 -> 2
-            else -> 1
-        }
         val uniqueMainCount = when {
             totalSlots >= 40 -> min(12, ceil(totalSlots / 4.0).toInt())
             totalSlots >= 20 -> min(10, ceil(totalSlots / 3.0).toInt())
@@ -148,6 +161,7 @@ object WatchExerciseCatalog {
         }
 
         val order = when (resolvedFocus) {
+            "Weight Loss" -> listOf("Cardio", "Lower", "Cardio", "Core", "Upper", "Cardio")
             "Full Body" -> listOf("Lower", "Upper", "Core", "Cardio")
             "Mobility" -> listOf("Mobility", "Core", "Lower", "Upper")
             else -> {
@@ -159,7 +173,7 @@ object WatchExerciseCatalog {
         val selectedMain = mutableListOf<WatchExercise>()
         val usedIds = mutableSetOf<String>()
         var cursor = 0
-        while (selectedMain.size < uniqueMainCount && cursor < 60) {
+        while (selectedMain.size < uniqueMainCount && cursor < 80) {
             val want = order[cursor % order.size]
             cursor++
             val cands = mainPool.filter { it.category == want && it.id !in usedIds }
@@ -183,10 +197,10 @@ object WatchExerciseCatalog {
                 if (remaining <= 0) break
                 val ex = selectedMain[i]
                 val nextEx = if (remaining > 1) selectedMain[(i + 1) % selectedMain.size] else cooldowns.firstOrNull()
-                segments += WorkoutSegment("work", "R$r · WORK", ex, nextEx, 40)
+                segments += WorkoutSegment("work", "R$r · WORK", ex, nextEx, workSec)
                 remaining--
                 if (remaining > 0 || cooldowns.isNotEmpty()) {
-                    segments += WorkoutSegment("rest", "REST", ex, nextEx, 20)
+                    segments += WorkoutSegment("rest", "REST", ex, nextEx, restSec)
                 }
             }
         }

@@ -52,7 +52,7 @@ class WatchWearListenerService : WearableListenerService() {
                 "Synced Workouts",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Wakes DailyMix Watch when you start a workout on your phone."
+                description = "Wakes Lalit's Fitness Watch when you start a workout on your phone."
                 setShowBadge(false)
             }
             nm.createNotificationChannel(ch)
@@ -63,7 +63,7 @@ class WatchWearListenerService : WearableListenerService() {
         )
         val n = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("DailyMix Started")
+            .setContentTitle("Lalit's Fitness Started")
             .setContentText("Tap to track live HR & calories")
             .setCategory(Notification.CATEGORY_WORKOUT)
             .setAutoCancel(true)

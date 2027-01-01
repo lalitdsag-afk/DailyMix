@@ -1,4 +1,4 @@
-name: Build DailyMix v1.4.1 (Custom Icon) Phone & Watch APKs
+name: Build Lalit's Fitness v1.5.0 Phone & Watch APKs
 
 on:
   push:
@@ -40,31 +40,37 @@ jobs:
             echo "::error title=Gradle Build Error::${ERR:0:950}"
             exit 1
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk DailyMix-Phone-v1.4.1.apk
-          cp wear/build/outputs/apk/debug/wear-debug.apk DailyMix-Watch-v1.4.1.apk
-          ls -lh DailyMix-Phone-v1.4.1.apk DailyMix-Watch-v1.4.1.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Lalit-Fitness-Phone-v1.5.0.apk
+          cp wear/build/outputs/apk/debug/wear-debug.apk Lalit-Fitness-Watch-v1.5.0.apk
+          ls -lh Lalit-Fitness-Phone-v1.5.0.apk Lalit-Fitness-Watch-v1.5.0.apk
 
       - name: Upload Both APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DailyMix-v1.4.1-Synced-APKs
+          name: Lalit-Fitness-v1.5.0-Synced-APKs
           path: |
-            DailyMix-Phone-v1.4.1.apk
-            DailyMix-Watch-v1.4.1.apk
+            Lalit-Fitness-Phone-v1.5.0.apk
+            Lalit-Fitness-Watch-v1.5.0.apk
 
-      - name: Publish GitHub Release (v1.4.1)
+      - name: Publish GitHub Release (v1.5.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4.1
-          name: DailyMix v1.4.1 (Custom Circular Icon · Phone + Watch 9)
+          tag_name: v1.5.0
+          name: Lalit's Fitness v1.5.0 (Weight Loss · Levels · AI Coach · Clean Icon)
           body: |
-            Same exact app logic as **v1.4.0** (two-way Phone ↔ Galaxy Watch 9 sync, live HR & calories, Health Connect → Samsung Health sync, voice coach, animated male coach, manual/5-min time boxes) — **only the launcher icon was updated** to your circular cutout exercising man icon!
+            ### What's New in v1.5.0
+            - **Renamed to Lalit's Fitness** across both Phone & Galaxy Watch 9 apps
+            - **New clean, watermark-free circular exercising-man icon**
+            - **Intensity levels**: `Beginner` (30s/30s), `Intermediate` (40s/20s), `Hard` (45s/15s) on both Phone & Watch
+            - **Weight Loss workout focus** with 6 new high-burn bodyweight moves (**55 unique exercises** on phone)
+            - **Built-in offline AI Fitness Coach** (tap `AI Coach` on phone for instant plans, intensity advice, progress check & speech playback)
+            - Keeps everything else intact: voice coach, animated male demonstrations, manual 1–120 min & 5-min boxes, two-way Phone ↔ Galaxy Watch 9 sync, and Health Connect → Samsung Health sync
 
-            ### Downloads (Install BOTH)
-            - **`DailyMix-Phone-v1.4.1.apk`**
-            - **`DailyMix-Watch-v1.4.1.apk`**
+            ### Downloads (Install BOTH together)
+            - **`Lalit-Fitness-Phone-v1.5.0.apk`**
+            - **`Lalit-Fitness-Watch-v1.5.0.apk`**
           files: |
-            DailyMix-Phone-v1.4.1.apk
-            DailyMix-Watch-v1.4.1.apk
+            Lalit-Fitness-Phone-v1.5.0.apk
+            Lalit-Fitness-Watch-v1.5.0.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

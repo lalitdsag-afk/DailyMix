@@ -304,7 +304,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (!canPostNotifications()) return
         val b = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("DailyMix Ready · $durationMin min")
+            .setContentTitle("Lalit's Fitness Ready · $durationMin min")
             .setContentText("$title — tap Start")
             .setColor(Color.parseColor("#0D9488"))
             .setCategory(Notification.CATEGORY_WORKOUT)

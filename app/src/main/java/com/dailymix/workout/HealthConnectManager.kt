@@ -119,7 +119,7 @@ class HealthConnectManager(private val context: Context) {
             endZoneOffset = endOffset,
             exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS,
             title = title,
-            notes = if (fromWatch) "Recorded live with Galaxy Watch sensors via DailyMix." else "No-equipment workout recorded by DailyMix."
+            notes = if (fromWatch) "Recorded live with Galaxy Watch sensors via Lalit's Fitness." else "No-equipment workout recorded by Lalit's Fitness."
         )
 
         if (estimatedKcal > 0.0) {
