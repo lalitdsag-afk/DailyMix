@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle teal radial circle accent -->
+    <path
+        android:fillColor="#0D9488"
+        android:pathData="M54,24 A30,30 0 1,1 53.99,24 Z" />
+    <!-- Minimalist sun / daily timer rays matching DailyMix brand mark -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M54,32 L54,38 M54,70 L54,76 M38.4,38.4 L42.7,42.7 M65.3,65.3 L69.6,69.6 M32,54 L38,54 M70,54 L76,54" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5"
+        android:pathData="M54,44 A10,10 0 1,1 53.99,44 Z" />
+</vector>

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "DailyMix"
-include(":app")
+include(":app", ":wear")
