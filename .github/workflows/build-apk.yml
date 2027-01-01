@@ -1,0 +1,60 @@
+name: Build DailyMix Health Connect APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Accept Android SDK licenses & install API 35
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build Health Connect Debug APK
+        run: |
+          gradle assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk DailyMix-HealthConnect-v1.3.0.apk
+          ls -lh DailyMix-HealthConnect-v1.3.0.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DailyMix-HealthConnect-APK
+          path: DailyMix-HealthConnect-v1.3.0.apk
+
+      - name: Publish APK to GitHub Release (v1.3.0)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.3.0
+          name: DailyMix v1.3.0 (Health Connect + Galaxy Watch 9)
+          body: |
+            ### Downloads
+            - **`DailyMix-HealthConnect-v1.3.0.apk`** — Full **Samsung Health (Health Connect 1.1.0)** two-way sync + Galaxy Watch 9 controls + voice coach + animated male figure + manual/5-min duration boxes.
+            - **`DailyMix-Standalone-v1.3.0.apk`** — Lightweight offline APK (79 KB) with Galaxy Watch 9 controls + voice coach + animated male figure (no Health Connect dependency).
+          files: |
+            DailyMix-HealthConnect-v1.3.0.apk
+            releases/DailyMix-Standalone-v1.3.0.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
