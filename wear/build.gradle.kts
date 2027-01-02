@@ -12,8 +12,8 @@ android {
         applicationId = "com.dailymix.workout"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1006
-        versionName = "1.5.0-wear"
+        versionCode = 1007
+        versionName = "1.6.0-wear"
     }
 
     buildTypes {

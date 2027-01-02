@@ -29,6 +29,7 @@ object WatchExerciseCatalog {
 
     val FOCUS_OPTIONS = listOf("Smart Mix", "Weight Loss", "Full Body", "Lower", "Upper", "Core", "Cardio", "Mobility")
     val INTENSITY_OPTIONS = listOf("Beginner", "Intermediate", "Hard")
+    val REST_OPTIONS = listOf(0, 10, 15, 20, 30, 45, 60)
 
     private val WEEKLY_FOCUS = arrayOf(
         "Mobility",    // Sun
@@ -110,23 +111,35 @@ object WatchExerciseCatalog {
         return WEEKLY_FOCUS[day.coerceIn(0, 6)]
     }
 
-    private fun workRestForIntensity(intensity: String): Pair<Int, Int> = when (intensity) {
-        "Beginner" -> 30 to 30
-        "Hard" -> 45 to 15
-        else -> 40 to 20 // Intermediate
+    fun defaultRestForIntensity(intensity: String): Int = when (intensity) {
+        "Beginner" -> 30
+        "Hard" -> 15
+        else -> 20 // Intermediate
+    }
+
+    private fun workRestForIntensity(intensity: String, restSecOverride: Int?): Pair<Int, Int> {
+        val work = when (intensity) {
+            "Beginner" -> 30
+            "Hard" -> 45
+            else -> 40
+        }
+        val rest = restSecOverride?.coerceIn(0, 120) ?: defaultRestForIntensity(intensity)
+        return work to rest
     }
 
     fun buildPlan(
         minutes: Int,
         focusSetting: String,
         shuffleNonce: Int,
-        intensity: String = "Intermediate"
+        intensity: String = "Intermediate",
+        restSecOverride: Int? = null
     ): Pair<String, List<WorkoutSegment>> {
         val safeMin = min(120, max(1, minutes))
         val resolvedFocus = resolveTodayFocus(focusSetting)
-        val (workSec, restSec) = workRestForIntensity(intensity)
+        val (workSec, restSec) = workRestForIntensity(intensity, restSecOverride)
+        val intervalSec = max(10, workSec + restSec)
         val cal = Calendar.getInstance()
-        val seedStr = "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}-$resolvedFocus-$intensity-$shuffleNonce"
+        val seedStr = "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}-$resolvedFocus-$intensity-$restSec-$shuffleNonce"
         val rng = Random(seedStr.hashCode())
 
         val warmupCount = when {
@@ -143,9 +156,9 @@ object WatchExerciseCatalog {
         val warmups = warmPool.take(warmupCount)
         val cooldowns = coolPool.take(cooldownCount)
 
-        val warmCoolMin = (warmupCount * 0.5) + (cooldownCount * 0.5)
-        val mainBudgetMin = max(1.0, safeMin - warmCoolMin)
-        val totalSlots = max(1, mainBudgetMin.roundToInt())
+        val warmCoolSec = (warmupCount * 30) + (cooldownCount * 30)
+        val mainBudgetSec = max(workSec, (safeMin * 60) - warmCoolSec)
+        val totalSlots = max(1, (mainBudgetSec.toDouble() / intervalSec.toDouble()).roundToInt())
 
         val uniqueMainCount = when {
             totalSlots >= 40 -> min(12, ceil(totalSlots / 4.0).toInt())
@@ -188,6 +201,9 @@ object WatchExerciseCatalog {
         warmups.forEachIndexed { idx, ex ->
             val next = if (idx < warmups.lastIndex) warmups[idx + 1] else selectedMain.firstOrNull()
             segments += WorkoutSegment("warmup", "WARM-UP", ex, next, 30)
+            if (restSec > 0 && next != null) {
+                segments += WorkoutSegment("rest", if (idx < warmups.lastIndex) "REST" else "GET READY", ex, next, restSec)
+            }
         }
 
         var remaining = totalSlots
@@ -199,7 +215,7 @@ object WatchExerciseCatalog {
                 val nextEx = if (remaining > 1) selectedMain[(i + 1) % selectedMain.size] else cooldowns.firstOrNull()
                 segments += WorkoutSegment("work", "R$r · WORK", ex, nextEx, workSec)
                 remaining--
-                if (remaining > 0 || cooldowns.isNotEmpty()) {
+                if (restSec > 0 && (remaining > 0 || cooldowns.isNotEmpty())) {
                     segments += WorkoutSegment("rest", "REST", ex, nextEx, restSec)
                 }
             }

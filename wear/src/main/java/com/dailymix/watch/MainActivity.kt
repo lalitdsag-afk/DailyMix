@@ -29,6 +29,7 @@ import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private var selectedMinutes = 15
     private var selectedFocus = "Smart Mix"
     private var selectedIntensity = "Intermediate"
+    private var selectedRestSec = 20
     private var shuffleNonce = 0
     private var weightKg = 70
     private var ageYears = 30
@@ -68,6 +70,8 @@ class MainActivity : ComponentActivity() {
     private var workoutStartEpochMs = 0L
     private var segIndex = 0
     private var remainingSec = 0
+    private var segEndEpochMs = 0L
+    private var lastSecondTicked = 0L
     private var elapsedTotalSec = 0
     private var isWorkoutActive = false
     private var isPaused = false
@@ -89,39 +93,47 @@ class MainActivity : ComponentActivity() {
             if (!isWorkoutActive || isPaused) return
             val seg = activePlan.getOrNull(segIndex) ?: return
 
-            remainingSec -= 1
-            elapsedTotalSec += 1
-            healthEngine.onSecondTick(seg.exercise.kcalPerMin, seg.phase == "rest")
+            val now = System.currentTimeMillis()
+            val remMs = max(0L, segEndEpochMs - now)
+            val nextRemSec = ceil(remMs / 1000.0).toInt()
+
+            if (now - lastSecondTicked >= 1000L) {
+                lastSecondTicked = now
+                elapsedTotalSec += 1
+                healthEngine.onSecondTick(seg.exercise.kcalPerMin, seg.phase == "rest")
+            }
 
             // Push live Watch 9 HR & calories to Phone every 3 seconds
-            val now = System.currentTimeMillis()
             if (now - lastLivePushMs >= 3000L) {
                 lastLivePushMs = now
                 sendLiveHealthToPhone()
             }
 
-            if (seg.exercise.switchHalfway && seg.phase != "rest" && remainingSec == seg.durationSec / 2) {
-                buzz(120)
-                tvCue?.text = "Switch sides!"
-            }
-
-            if (remainingSec in 1..3) {
-                buzz(45)
-            }
-
-            if (remainingSec <= 0) {
+            if (nextRemSec <= 0) {
                 if (segIndex < activePlan.lastIndex) {
                     segIndex += 1
-                    remainingSec = activePlan[segIndex].durationSec
-                    buzz(if (activePlan[segIndex].phase == "rest") 140 else 90)
+                    val nextSeg = activePlan[segIndex]
+                    remainingSec = nextSeg.durationSec
+                    segEndEpochMs = now + nextSeg.durationSec * 1000L
+                    buzz(if (nextSeg.phase == "rest") 140 else 90)
+                    updateActiveScreen()
                 } else {
                     finishWorkout(fromRemote = false)
                     return
                 }
+            } else if (nextRemSec != remainingSec) {
+                remainingSec = nextRemSec
+                if (seg.exercise.switchHalfway && seg.phase != "rest" && remainingSec == seg.durationSec / 2) {
+                    buzz(120)
+                    tvCue?.text = "Switch sides!"
+                }
+                if (remainingSec in 1..3) {
+                    buzz(45)
+                }
+                updateActiveScreen()
             }
 
-            updateActiveScreen()
-            handler.postDelayed(this, 1000L)
+            handler.postDelayed(this, 250L)
         }
     }
 
@@ -131,6 +143,7 @@ class MainActivity : ComponentActivity() {
         selectedMinutes = prefs.getInt("duration", 15).coerceIn(1, 120)
         selectedFocus = prefs.getString("focus", "Smart Mix") ?: "Smart Mix"
         selectedIntensity = prefs.getString("intensity", "Intermediate") ?: "Intermediate"
+        selectedRestSec = prefs.getInt("restSec", WatchExerciseCatalog.defaultRestForIntensity(selectedIntensity)).coerceIn(0, 120)
         weightKg = prefs.getInt("weightKg", 70).coerceIn(35, 180)
         ageYears = prefs.getInt("ageYears", 30).coerceIn(14, 90)
         completedCount = prefs.getInt("completedCount", 0)
@@ -197,6 +210,10 @@ class MainActivity : ComponentActivity() {
             val focus = obj.optString("focus", "Full Body")
             val durationMin = obj.optInt("durationMin", selectedMinutes).coerceIn(1, 120)
             val startMs = obj.optLong("startEpochMs", System.currentTimeMillis())
+            val remoteRemMs = if (obj.has("remainingMs")) obj.optLong("remainingMs", -1L) else -1L
+            val remoteIntensity = obj.optString("intensity", "")
+            if (remoteIntensity in WatchExerciseCatalog.INTENSITY_OPTIONS) selectedIntensity = remoteIntensity
+            if (obj.has("restSec")) selectedRestSec = obj.optInt("restSec", selectedRestSec).coerceIn(0, 120)
             val segArr = obj.optJSONArray("segments")
 
             val parsedSegs = mutableListOf<WorkoutSegment>()
@@ -229,7 +246,7 @@ class MainActivity : ComponentActivity() {
                 activeFocusName = focus
                 activePlan = parsedSegs
                 workoutStartEpochMs = startMs
-                launchWorkoutUI(notifyPhone = false)
+                launchWorkoutUI(notifyPhone = false, initialRemainingMs = if (remoteRemMs > 0L) remoteRemMs else null)
             } else {
                 startLocalWorkout(notifyPhone = false, focusOverride = focus)
             }
@@ -245,16 +262,44 @@ class MainActivity : ComponentActivity() {
             when (obj.optString("action")) {
                 "pause" -> if (!isPaused) togglePause(fromRemote = true)
                 "resume" -> if (isPaused) togglePause(fromRemote = true)
+                "sync" -> {
+                    val idx = obj.optInt("segIndex", segIndex)
+                    val remoteRemMs = obj.optLong("remainingMs", obj.optInt("remainingSec", remainingSec) * 1000L).coerceAtLeast(0L)
+                    val remotePaused = obj.optBoolean("paused", isPaused)
+                    val now = System.currentTimeMillis()
+                    if (idx in activePlan.indices) {
+                        val segChanged = idx != segIndex
+                        segIndex = idx
+                        if (remotePaused != isPaused) {
+                            togglePause(fromRemote = true)
+                        }
+                        if (remotePaused) {
+                            remainingSec = ceil(remoteRemMs / 1000.0).toInt()
+                            segEndEpochMs = now + remoteRemMs
+                        } else {
+                            // Snap local deadline to Phone's authoritative remaining time (zero drift & clock-skew immune!)
+                            val driftMs = kotlin.math.abs((segEndEpochMs - now) - remoteRemMs)
+                            if (segChanged || driftMs > 450L) {
+                                segEndEpochMs = now + remoteRemMs
+                                remainingSec = max(0, ceil(remoteRemMs / 1000.0).toInt())
+                            }
+                        }
+                        if (segChanged) buzz(if (activePlan[segIndex].phase == "rest") 110 else 60)
+                        updateActiveScreen()
+                    }
+                }
                 "next" -> {
                     val idx = obj.optInt("segIndex", segIndex + 1)
                     if (idx in activePlan.indices) {
                         segIndex = idx
                         remainingSec = activePlan[segIndex].durationSec
+                        segEndEpochMs = System.currentTimeMillis() + remainingSec * 1000L
                         buzz(35)
                         updateActiveScreen()
                     } else if (segIndex < activePlan.lastIndex) {
                         segIndex += 1
                         remainingSec = activePlan[segIndex].durationSec
+                        segEndEpochMs = System.currentTimeMillis() + remainingSec * 1000L
                         buzz(35)
                         updateActiveScreen()
                     } else {
@@ -266,6 +311,7 @@ class MainActivity : ComponentActivity() {
                     if (idx in activePlan.indices) {
                         segIndex = idx
                         remainingSec = activePlan[segIndex].durationSec
+                        segEndEpochMs = System.currentTimeMillis() + remainingSec * 1000L
                         buzz(30)
                         updateActiveScreen()
                     }
@@ -366,6 +412,7 @@ class MainActivity : ComponentActivity() {
             .putInt("duration", selectedMinutes)
             .putString("focus", selectedFocus)
             .putString("intensity", selectedIntensity)
+            .putInt("restSec", selectedRestSec)
             .putInt("weightKg", weightKg)
             .putInt("ageYears", ageYears)
             .putInt("completedCount", completedCount)
@@ -466,6 +513,24 @@ class MainActivity : ComponentActivity() {
             setOnClickListener {
                 val idx = WatchExerciseCatalog.INTENSITY_OPTIONS.indexOf(selectedIntensity)
                 selectedIntensity = WatchExerciseCatalog.INTENSITY_OPTIONS[(idx + 1) % WatchExerciseCatalog.INTENSITY_OPTIONS.size]
+                selectedRestSec = WatchExerciseCatalog.defaultRestForIntensity(selectedIntensity)
+                savePrefs(); buzz(25); showSetupScreen()
+            }
+        })
+
+        val restLabel = if (selectedRestSec == 0) "Rest: Off" else "Rest: ${selectedRestSec}s"
+        col.addView(pillButton(restLabel, "#111827", "#F59E0B", 11.5f, false, "#334155").apply {
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+            setOnClickListener {
+                val idx = WatchExerciseCatalog.REST_OPTIONS.indexOf(selectedRestSec)
+                selectedRestSec = if (idx >= 0) {
+                    WatchExerciseCatalog.REST_OPTIONS[(idx + 1) % WatchExerciseCatalog.REST_OPTIONS.size]
+                } else {
+                    20
+                }
                 savePrefs(); buzz(25); showSetupScreen()
             }
         })
@@ -506,7 +571,7 @@ class MainActivity : ComponentActivity() {
     // ============================================================
     private fun startLocalWorkout(notifyPhone: Boolean, focusOverride: String? = null) {
         val (resolved, segments) = WatchExerciseCatalog.buildPlan(
-            selectedMinutes, focusOverride ?: selectedFocus, shuffleNonce, selectedIntensity
+            selectedMinutes, focusOverride ?: selectedFocus, shuffleNonce, selectedIntensity, selectedRestSec
         )
         activeFocusName = resolved
         activePlan = segments
@@ -514,11 +579,19 @@ class MainActivity : ComponentActivity() {
         launchWorkoutUI(notifyPhone = notifyPhone)
     }
 
-    private fun launchWorkoutUI(notifyPhone: Boolean) {
+    private fun launchWorkoutUI(notifyPhone: Boolean, initialRemainingMs: Long? = null) {
         segIndex = 0
         elapsedTotalSec = 0
+        val now = System.currentTimeMillis()
         lastLivePushMs = 0L
-        remainingSec = activePlan.firstOrNull()?.durationSec ?: 30
+        lastSecondTicked = now
+        val firstDurMs = if (initialRemainingMs != null && initialRemainingMs > 0L) {
+            initialRemainingMs
+        } else {
+            (activePlan.firstOrNull()?.durationSec ?: 30) * 1000L
+        }
+        remainingSec = max(1, ceil(firstDurMs / 1000.0).toInt())
+        segEndEpochMs = now + firstDurMs
         isWorkoutActive = true
         isPaused = false
         lastHealth = WatchHealthSnapshot()
@@ -527,13 +600,30 @@ class MainActivity : ComponentActivity() {
         buzz(90)
 
         if (notifyPhone) {
+            val segArr = JSONArray()
+            activePlan.forEach { s ->
+                segArr.put(JSONObject().apply {
+                    put("id", s.exercise.id)
+                    put("name", s.exercise.name)
+                    put("category", s.exercise.category)
+                    put("phase", s.phase)
+                    put("label", s.label)
+                    put("cue", s.exercise.cue)
+                    put("durationSec", s.durationSec)
+                    put("kcalPerMin", s.exercise.kcalPerMin)
+                    put("nextName", s.nextExercise?.name ?: "")
+                })
+            }
             sendToPhone(
                 WatchWearListenerService.PATH_START_ON_PHONE,
                 JSONObject().apply {
                     put("focus", activeFocusName)
                     put("durationMin", selectedMinutes)
                     put("intensity", selectedIntensity)
+                    put("restSec", selectedRestSec)
                     put("startEpochMs", workoutStartEpochMs)
+                    put("remainingMs", firstDurMs)
+                    put("segments", segArr)
                 }
             )
         }
@@ -541,7 +631,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { healthEngine.startSession() }
         buildActiveScreen()
         handler.removeCallbacks(tickRunnable)
-        handler.postDelayed(tickRunnable, 1000L)
+        handler.postDelayed(tickRunnable, 250L)
     }
 
     private fun buildActiveScreen() {
@@ -582,6 +672,7 @@ class MainActivity : ComponentActivity() {
                 if (segIndex > 0) {
                     segIndex -= 1
                     remainingSec = activePlan[segIndex].durationSec
+                    segEndEpochMs = System.currentTimeMillis() + remainingSec * 1000L
                     buzz(30)
                     updateActiveScreen()
                     sendToPhone(WatchWearListenerService.PATH_CONTROL, JSONObject().put("action", "prev").put("segIndex", segIndex))
@@ -599,6 +690,7 @@ class MainActivity : ComponentActivity() {
                 if (segIndex < activePlan.lastIndex) {
                     segIndex += 1
                     remainingSec = activePlan[segIndex].durationSec
+                    segEndEpochMs = System.currentTimeMillis() + remainingSec * 1000L
                     buzz(35)
                     updateActiveScreen()
                     sendToPhone(WatchWearListenerService.PATH_CONTROL, JSONObject().put("action", "next").put("segIndex", segIndex))
@@ -621,6 +713,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun togglePause(fromRemote: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!isPaused) {
+            remainingSec = max(0, ceil(max(0L, segEndEpochMs - now) / 1000.0).toInt())
+        } else {
+            segEndEpochMs = now + max(1, remainingSec) * 1000L
+            lastSecondTicked = now
+        }
         isPaused = !isPaused
         buzz(if (isPaused) 60 else 45)
         lifecycleScope.launch {
@@ -628,7 +727,7 @@ class MainActivity : ComponentActivity() {
         }
         if (!isPaused) {
             handler.removeCallbacks(tickRunnable)
-            handler.postDelayed(tickRunnable, 1000L)
+            handler.postDelayed(tickRunnable, 250L)
         }
         if (!fromRemote) {
             sendToPhone(
@@ -714,6 +813,17 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { showSetupScreen() }
         })
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isWorkoutActive && !isPaused) {
+            val remMs = max(0L, segEndEpochMs - System.currentTimeMillis())
+            remainingSec = max(0, ceil(remMs / 1000.0).toInt())
+            updateActiveScreen()
+            handler.removeCallbacks(tickRunnable)
+            handler.postDelayed(tickRunnable, 100L)
+        }
     }
 
     override fun onDestroy() {

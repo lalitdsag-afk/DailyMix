@@ -1,4 +1,4 @@
-name: Build Lalit's Fitness v1.5.0 Phone & Watch APKs
+name: Build Lalit's Fitness v1.6.0 Phone & Watch APKs
 
 on:
   push:
@@ -40,37 +40,35 @@ jobs:
             echo "::error title=Gradle Build Error::${ERR:0:950}"
             exit 1
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk Lalit-Fitness-Phone-v1.5.0.apk
-          cp wear/build/outputs/apk/debug/wear-debug.apk Lalit-Fitness-Watch-v1.5.0.apk
-          ls -lh Lalit-Fitness-Phone-v1.5.0.apk Lalit-Fitness-Watch-v1.5.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Lalit-Fitness-Phone-v1.6.0.apk
+          cp wear/build/outputs/apk/debug/wear-debug.apk Lalit-Fitness-Watch-v1.6.0.apk
+          ls -lh Lalit-Fitness-Phone-v1.6.0.apk Lalit-Fitness-Watch-v1.6.0.apk
 
       - name: Upload Both APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Lalit-Fitness-v1.5.0-Synced-APKs
+          name: Lalit-Fitness-v1.6.0-Synced-APKs
           path: |
-            Lalit-Fitness-Phone-v1.5.0.apk
-            Lalit-Fitness-Watch-v1.5.0.apk
+            Lalit-Fitness-Phone-v1.6.0.apk
+            Lalit-Fitness-Watch-v1.6.0.apk
 
-      - name: Publish GitHub Release (v1.5.0)
+      - name: Publish GitHub Release (v1.6.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.0
-          name: Lalit's Fitness v1.5.0 (Weight Loss · Levels · AI Coach · Clean Icon)
+          tag_name: v1.6.0
+          name: Lalit's Fitness v1.6.0 (Custom Rest Seconds · Zero-Lag Sync)
           body: |
-            ### What's New in v1.5.0
-            - **Renamed to Lalit's Fitness** across both Phone & Galaxy Watch 9 apps
-            - **New clean, watermark-free circular exercising-man icon**
-            - **Intensity levels**: `Beginner` (30s/30s), `Intermediate` (40s/20s), `Hard` (45s/15s) on both Phone & Watch
-            - **Weight Loss workout focus** with 6 new high-burn bodyweight moves (**55 unique exercises** on phone)
-            - **Built-in offline AI Fitness Coach** (tap `AI Coach` on phone for instant plans, intensity advice, progress check & speech playback)
-            - Keeps everything else intact: voice coach, animated male demonstrations, manual 1–120 min & 5-min boxes, two-way Phone ↔ Galaxy Watch 9 sync, and Health Connect → Samsung Health sync
+            ### What's New in v1.6.0
+            - **Custom Rest Interval (seconds)** between exercises on **both Phone & Galaxy Watch 9** (`0s`–`120s` manual input / `−5`/`+5` stepper + quick chips `No rest`, `10s`, `15s`, `20s`, `30s`, `45s`, `60s`)
+            - **Rest dividers** shown directly inside the workout queue and between warm-up → main → cool-down
+            - **Zero-lag Phone ↔ Watch clock sync**: both Phone and Watch now use wall-clock deadline timing (`segEndEpochMs` polled at 250ms) instead of drifting `1000ms` ticks, with authoritative live `sync` updates every 2s and on every segment change, pause/resume, or `+15s`
+            - **Identical workout queue both ways**: Watch → Phone start now sends the exact segment list so both apps always show the exact same exercise and countdown second
 
             ### Downloads (Install BOTH together)
-            - **`Lalit-Fitness-Phone-v1.5.0.apk`**
-            - **`Lalit-Fitness-Watch-v1.5.0.apk`**
+            - **`Lalit-Fitness-Phone-v1.6.0.apk`**
+            - **`Lalit-Fitness-Watch-v1.6.0.apk`**
           files: |
-            Lalit-Fitness-Phone-v1.5.0.apk
-            Lalit-Fitness-Watch-v1.5.0.apk
+            Lalit-Fitness-Phone-v1.6.0.apk
+            Lalit-Fitness-Watch-v1.6.0.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

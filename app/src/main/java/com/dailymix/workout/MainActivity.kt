@@ -396,6 +396,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
 
         @JavascriptInterface
+        fun notifyWatchSync(payloadJson: String) {
+            sendToWatch(PhoneWearListenerService.PATH_CONTROL, payloadJson)
+        }
+
+        @JavascriptInterface
         fun checkWatchConnection() {
             checkWatchNodesAndPush()
         }
